@@ -53,6 +53,31 @@ your browser, and tells you when the site asks for a **Sicherheitsabfrage**
 
 The cookie banner of the site is answered with *Alle Cookies ablehnen*.
 
+## What is searched
+
+**Suche nach** (top left): *Ausbildung Elektroniker/in* (default),
+*Jobs Elektroniker/in (Arbeit)* – regular jobs, same specialty filter – or
+*Ausbildung Pflegefachmann/-frau* (only that Beruf; Pflegeassistent/in,
+Altenpflegehelfer/in etc. are left out; the specialty list does not apply).
+
+## Contact check against the company website
+
+**Kontakte prüfen (Website)** goes through every job not checked yet and
+reads the company's own website (the homepage link of the BA listing, or the
+domain of the BA e-mail address): start page plus at most four linked pages
+(Impressum, Kontakt, Karriere, Ausbildung, Jobs). Plain web requests, several
+companies at once, a few seconds each; *Stopp* ends it. Result per job:
+
+* **bestätigt** – the BA e-mail address is on the website,
+* **abweichend** – the website names other addresses (both are shown),
+* **von Website** – BA has no e-mail, the website has one,
+* **keine E-Mail auf Website / keine Website / Website nicht erreichbar**,
+* whether the **Ansprechpartner** of the listing is named on the website.
+
+The **Empfohlene E-Mail** (shown in the list and exported) is the confirmed
+BA address, otherwise the website's application address (bewerbung@,
+ausbildung@, karriere@, jobs@, personal@ … before info@).
+
 ## Installation
 
 Command Prompt (`Win + R`, `cmd`), paste and press Enter:

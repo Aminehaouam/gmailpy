@@ -23,7 +23,8 @@ from typing import Any, Callable
 from alert_sound import play_attention, play_done
 from ba_browser import (BrowserNotAvailable, BrowserSession, RunEvents, RunSettings, SearchPageError,
                         StopRequested, run)
-from ba_parser import KNOWN_SPECIALTIES, OTHER_SPECIALTY, Job, parse_links
+from ba_parser import DEFAULT_PROFILE, KNOWN_SPECIALTIES, OTHER_SPECIALTY, PROFILES, Job, parse_links, profile
+from contact_check import check_jobs
 from jobfinder_db import JobStore
 from jobfinder_import import FILE_TYPES, read_files
 
@@ -47,7 +48,8 @@ RADIUS_CHOICES = ["ganz Deutschland", "10 km", "25 km", "50 km", "100 km", "200 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "wo": "", "umkreis": "50 km", "max_jobs": 30, "want_contact": True, "skip_known": True,
     "specialties": KNOWN_SPECIALTIES + [OTHER_SPECIALTY], "links": "", "filter_elektroniker": True,
-    "resume_pages": {},     # search URL -> result page where the last run stopped
+    "resume_pages": {},
+    "profile": DEFAULT_PROFILE,     # what is searched (see ba_parser.PROFILES)     # search URL -> result page where the last run stopped
 }
 MAX_JOBS_LIMIT = 10000
 
@@ -110,7 +112,10 @@ def job_summary(job: Job) -> str:
     blocks: list[tuple[str, list]] = [
         ("", [job.title, job.company]),
         ("KONTAKT", [line("Ansprechpartner", person), line("E-Mail", job.emails),
-                     line("E-Mail gefunden in", job.email_source), ", ".join(job.phones),
+                     line("E-Mail gefunden in", job.email_source),
+                     line("Website-Prüfung", f"{job.check_status} - {job.check_note}" if job.check_status else ""),
+                     line("Empfohlene E-Mail", job.recommended_email),
+                     line("E-Mails auf Website", job.website_emails), ", ".join(job.phones),
                      line("Kontaktadresse", job.contact_address), line("Firmenwebsite", job.homepage),
                      line("Bewerbung", job.application_methods), line("Online-Bewerbung", job.application_url),
                      line("Bewerbung über Partnerseite", job.external_url),
@@ -234,6 +239,7 @@ class JobFinderApp(tk.Tk):
         _style(self)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self._build()
+        self._on_profile()
         self.reload_results()
         self.after(self.POLL_MS, self._poll)
 
@@ -242,8 +248,8 @@ class JobFinderApp(tk.Tk):
         header = ttk.Frame(self, style="Header.TFrame", padding=(20, 12))
         header.pack(fill="x")
         ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(header, style="Sub.TLabel", text="Elektroniker/in – alle Fachrichtungen · "
-                  "Jobsuche der Bundesagentur für Arbeit · Ausbildung").pack(anchor="w")
+        self.subtitle = ttk.Label(header, style="Sub.TLabel")
+        self.subtitle.pack(anchor="w")
 
         self.status = ttk.Label(self, text="Bereit.", style="Info.TLabel")
         self.status.pack(fill="x", side="bottom")
@@ -261,7 +267,14 @@ class JobFinderApp(tk.Tk):
         self.max_var = tk.IntVar(value=int(self.settings["max_jobs"]))
         self.contact_var = tk.BooleanVar(value=bool(self.settings["want_contact"]))
         self.skip_var = tk.BooleanVar(value=bool(self.settings["skip_known"]))
-        rows = [("Ort / PLZ (leer = ganz Deutschland):", ttk.Entry(search, textvariable=self.wo_var, width=26)),
+        labels = {key: value[0] for key, value in PROFILES.items()}
+        self.profile_var = tk.StringVar(value=labels.get(self.settings.get("profile"), labels[DEFAULT_PROFILE]))
+        self._profile_keys = {label: key for key, label in labels.items()}
+        profile_box = ttk.Combobox(search, textvariable=self.profile_var, values=list(labels.values()),
+                                   state="readonly", width=30)
+        profile_box.bind("<<ComboboxSelected>>", lambda _e: self._on_profile())
+        rows = [("Suche nach:", profile_box),
+                ("Ort / PLZ (leer = ganz Deutschland):", ttk.Entry(search, textvariable=self.wo_var, width=26)),
                 ("Umkreis:", ttk.Combobox(search, textvariable=self.radius_var, values=RADIUS_CHOICES,
                                           state="readonly", width=24)),
                 ("Max. Stellen pro Suchlauf:", ttk.Spinbox(search, from_=1, to=MAX_JOBS_LIMIT, textvariable=self.max_var,
@@ -270,14 +283,14 @@ class JobFinderApp(tk.Tk):
             ttk.Label(search, text=label, style="Card.TLabel").grid(row=row * 2, column=0, sticky="w")
             widget.grid(row=row * 2 + 1, column=0, sticky="w", pady=(0, 8))
         ttk.Checkbutton(search, text="Kontaktdaten abrufen\n(manchmal mit Sicherheitsabfrage)",
-                        variable=self.contact_var, style="Card.TCheckbutton").grid(row=6, column=0, sticky="w")
+                        variable=self.contact_var, style="Card.TCheckbutton").grid(row=8, column=0, sticky="w")
         ttk.Checkbutton(search, text="Bereits gesammelte Stellen überspringen",
-                        variable=self.skip_var, style="Card.TCheckbutton").grid(row=8, column=0, sticky="w",
+                        variable=self.skip_var, style="Card.TCheckbutton").grid(row=10, column=0, sticky="w",
                                                                                   pady=(4, 10))
         self.start_button = ttk.Button(search, text="Suche starten", style="Accent.TButton", command=self.start)
-        self.start_button.grid(row=9, column=0, sticky="ew")
+        self.start_button.grid(row=11, column=0, sticky="ew")
         self.stop_button = ttk.Button(search, text="Stopp", style="Danger.TButton", command=self.stop)
-        self.stop_button.grid(row=11, column=0, sticky="ew", pady=(6, 0))
+        self.stop_button.grid(row=13, column=0, sticky="ew", pady=(6, 0))
         self.stop_button.state(["disabled"])
 
         # Specialties
@@ -332,14 +345,16 @@ class JobFinderApp(tk.Tk):
         ttk.Button(toolbar, text="Stelle im Browser öffnen", command=self.open_selected).pack(side="left")
         ttk.Button(toolbar, text="E-Mail kopieren", command=self.copy_email).pack(side="left", padx=(6, 0))
         ttk.Button(toolbar, text="Als Excel/CSV speichern", command=self.export).pack(side="left", padx=(6, 0))
-        ttk.Button(toolbar, text="Gespeicherte Listen importieren",
+        ttk.Button(toolbar, text="Listen importieren",
                    command=self.import_files).pack(side="left", padx=(6, 0))
+        self.check_button = ttk.Button(toolbar, text="Kontakte prüfen (Website)", command=self.check_contacts)
+        self.check_button.pack(side="left", padx=(6, 0))
         ttk.Button(toolbar, text="Liste leeren", command=self.clear).pack(side="right")
         self.count_label = ttk.Label(toolbar, style="Card.TLabel", foreground=C["muted"])
         self.count_label.pack(side="right", padx=10)
-        columns = (("found", "Gefunden", 135), ("specialty", "Fachrichtung", 150), ("company", "Firma", 180),
-                   ("ort", "Ort", 105), ("person", "Ansprechpartner", 150), ("email", "E-Mail", 180),
-                   ("status", "Kontakt", 140))
+        columns = (("found", "Gefunden", 112), ("specialty", "Fachrichtung", 110), ("company", "Firma", 150),
+                   ("ort", "Ort", 85), ("person", "Ansprechpartner", 120), ("email", "E-Mail", 160),
+                   ("status", "Kontakt", 95), ("check", "Website-Prüfung", 105))
         self.tree = ttk.Treeview(results, columns=[c[0] for c in columns], show="headings", selectmode="browse")
         for key, title, width in columns:
             self.tree.heading(key, text=title, anchor="w")
@@ -365,6 +380,64 @@ class JobFinderApp(tk.Tk):
         if text:
             current = self.links_text.get("1.0", "end").strip()
             self.links_text.insert("end", ("\n" if current else "") + text)
+
+    def _profile_key(self) -> str:
+        return self._profile_keys.get(self.profile_var.get(), DEFAULT_PROFILE)
+
+    def _on_profile(self) -> None:
+        """Elektroniker (Ausbildung or jobs): specialties apply; Pflege: none."""
+        label, area, _words, _matcher, specialties = profile(self._profile_key())
+        for check in self.spec_checks.values():
+            check.state(["!disabled"] if specialties else ["disabled"])
+        kind = "Jobs" if area == "jobs" else "Ausbildung"
+        self.subtitle.configure(text=f"{label} · Jobsuche der Bundesagentur für Arbeit · {kind}")
+
+    # -- contact check against the company website -------------------------
+    def check_contacts(self) -> None:
+        """Compare e-mail and Ansprechpartner of every job not checked yet
+        with the company's own website (in the background)."""
+        if self.worker and self.worker.is_alive():
+            messagebox.showinfo(APP_NAME, "Bitte zuerst die Suche stoppen.", parent=self)
+            return
+        jobs = [job for job, _ in self.store.all() if not job.check_status]
+        if not jobs:
+            self._set_status("Alle Stellen sind schon geprüft.")
+            return
+        self.stop_event.clear()
+        self.start_button.state(["disabled"])
+        self.check_button.state(["disabled"])
+        self.stop_button.state(["!disabled"])
+        self._set_status(f"Prüfe {len(jobs)} Stellen auf den Firmenwebsites...")
+
+        def work() -> None:
+            try:
+                count = check_jobs(jobs, self.store.save, stop=self.stop_event,
+                                   progress=lambda n, total, job: (self._post("checked", job),
+                                                                   self._post("status", f"Geprüft {n}/{total}: {job.company}")))
+                self._post("check_done", count)
+            except Exception as exc:
+                log.exception("Contact check failed")
+                self._post("check_done", -1, str(exc))
+
+        self.worker = threading.Thread(target=work, daemon=True, name="contact-check")
+        self.worker.start()
+
+    def _on_checked(self, job: Job) -> None:
+        self._show_job(job)
+
+    def _on_check_done(self, count: int, error: str = "") -> None:
+        self.start_button.state(["!disabled"])
+        self.check_button.state(["!disabled"])
+        self.stop_button.state(["disabled"])
+        if error:
+            self._set_status(f"Prüfung abgebrochen: {error}", warn=True)
+            return
+        jobs = [job for job, _ in self.store.all() if job.check_status]
+        counts: dict[str, int] = {}
+        for job in jobs:
+            counts[job.check_status] = counts.get(job.check_status, 0) + 1
+        summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        self._set_status(f"Website-Prüfung fertig ({count} geprüft): {summary}.")
 
     def _set_specs(self, value: bool) -> None:
         for var in self.spec_vars.values():
@@ -393,7 +466,8 @@ class JobFinderApp(tk.Tk):
         if new:
             tags.append("new")
         values = (first_seen.replace("T", " ")[:16], job.specialty or "–", job.company, job.ort,
-                  job.contact_person, ", ".join(job.emails), STATUS_TEXT.get(job.contact_status, job.contact_status))
+                  job.contact_person, job.recommended_email or ", ".join(job.emails),
+                  STATUS_TEXT.get(job.contact_status, job.contact_status), job.check_status)
         return values, tags
 
     def _insert(self, job: Job, first_seen: str, new: bool = False, index: int | str = "end") -> None:
@@ -474,7 +548,7 @@ class JobFinderApp(tk.Tk):
         messagebox.showinfo(APP_NAME, import_report(result, counts), parent=self)
 
     def export(self) -> None:
-        name = f"Elektroniker_Ausbildung_{datetime.now():%Y-%m-%d}.csv"
+        name = f"{self._profile_key()}_{datetime.now():%Y-%m-%d}.csv"
         target = filedialog.asksaveasfilename(
             parent=self, defaultextension=".csv", initialfile=name,
             filetypes=[("CSV für Excel", "*.csv"), ("JSON (alle Daten, z. B. für Claude)", "*.json")])
@@ -500,7 +574,7 @@ class JobFinderApp(tk.Tk):
             specialties={name for name, var in self.spec_vars.items() if var.get()},
             max_jobs=self._max_jobs(), want_contact=bool(self.contact_var.get()),
             skip_known=bool(self.skip_var.get()), search_urls=searches, job_refs=jobs,
-            filter_elektroniker=bool(self.filter_var.get()),
+            filter_elektroniker=bool(self.filter_var.get()), profile=self._profile_key(),
             start_pages=dict(self.settings.get("resume_pages") or {}))
 
     def _max_jobs(self) -> int:
@@ -515,7 +589,7 @@ class JobFinderApp(tk.Tk):
             "wo": settings.wo, "umkreis": self.radius_var.get(), "max_jobs": settings.max_jobs,
             "want_contact": settings.want_contact, "skip_known": settings.skip_known,
             "specialties": sorted(settings.specialties), "links": self.links_text.get("1.0", "end").strip(),
-            "filter_elektroniker": settings.filter_elektroniker})
+            "filter_elektroniker": settings.filter_elektroniker, "profile": settings.profile})
         self._write_settings()
 
     def _write_settings(self) -> None:
@@ -534,7 +608,7 @@ class JobFinderApp(tk.Tk):
             if not (_searches or _jobs) and self.links_text.get("1.0", "end").strip():
                 return
         settings = self.current_settings()
-        if settings.filter_elektroniker and not settings.specialties:
+        if settings.filter_elektroniker and profile(settings.profile)[4] and not settings.specialties:
             messagebox.showinfo(APP_NAME, "Bitte mindestens eine Fachrichtung auswählen.", parent=self)
             return
         self._save_settings(settings)

@@ -29,7 +29,9 @@ from ba_parser import (
     SearchPage,
     apply_detail,
     apply_kontaktdaten,
+    DEFAULT_PROFILE,
     build_search_url,
+    profile,
     with_page,
     extract_state,
     find_kontaktdaten,
@@ -218,10 +220,11 @@ class BrowserSession:
         html = self.goto(build_search_url(was, wo, umkreis, page_number))
         return parse_search(extract_state(html))
 
-    def search_url(self, url: str, page_number: int, only_elektroniker: bool = True) -> SearchPage:
+    def search_url(self, url: str, page_number: int, only_elektroniker: bool = True,
+                   matcher=None) -> SearchPage:
         """Result page *page_number* of any Jobsuche search link (filters kept)."""
         html = self.goto(with_page(url, page_number))
-        return parse_search(extract_state(html), only_elektroniker=only_elektroniker)
+        return parse_search(extract_state(html), only_elektroniker=only_elektroniker, matcher=matcher)
 
     def contact_state(self) -> dict:
         return self.page.evaluate(_CONTACT_STATE_JS)
@@ -351,8 +354,11 @@ class RunSettings:
     # and single jobs (reference numbers).
     search_urls: list[str] = field(default_factory=list)
     job_refs: list[str] = field(default_factory=list)
-    # Keep only Elektroniker/in in the selected specialties.
+    # Keep only the profession of the profile (Elektroniker/in: in the
+    # selected specialties).
     filter_elektroniker: bool = True
+    # What is searched: see ba_parser.PROFILES.
+    profile: str = DEFAULT_PROFILE
     # Result page where the previous run of a search stopped (search URL ->
     # page).  The run continues there and afterwards reads pages 1.. again
     # for new listings, so a long search does not start from the top again.
@@ -379,7 +385,10 @@ def _load_search_page(session: BrowserSession, url: str, page_number: int, setti
     waits = list(settings.page_retries)
     while True:
         try:
-            return session.search_url(url, page_number, only_elektroniker=settings.filter_elektroniker)
+            if settings.profile == DEFAULT_PROFILE:      # (keeps simple fakes working)
+                return session.search_url(url, page_number, only_elektroniker=settings.filter_elektroniker)
+            return session.search_url(url, page_number, only_elektroniker=settings.filter_elektroniker,
+                                      matcher=profile(settings.profile)[3])
         except StopRequested:
             raise
         except Exception as exc:
@@ -408,7 +417,8 @@ def run(session: BrowserSession, settings: RunSettings, known: Callable[[str], b
         if job.refnr in seen:
             return True
         seen.add(job.refnr)
-        if filtered and settings.filter_elektroniker and not specialty_selected(job.specialty, settings.specialties):
+        if (filtered and settings.filter_elektroniker and profile(settings.profile)[4]
+                and not specialty_selected(job.specialty, settings.specialties)):
             return True
         counter["found"] += 1
         if settings.skip_known and known(job.refnr):
@@ -439,7 +449,11 @@ def run(session: BrowserSession, settings: RunSettings, known: Callable[[str], b
             return dict(counter)
 
     # 2. Search links (or the default search), page by page.
-    sources = settings.search_urls or [build_search_url(settings.was, settings.wo, settings.umkreis)]
+    _label, area, words, _matcher, _specialties = profile(settings.profile)
+    if settings.profile != DEFAULT_PROFILE:
+        settings.was = words
+    sources = settings.search_urls or [build_search_url(settings.was, settings.wo, settings.umkreis,
+                                                        suchbereich=area)]
     totals: dict[str, int] = {}
     for number, url in enumerate(sources, 1):
         label = f"link {number}/{len(sources)}, " if len(sources) > 1 else ""

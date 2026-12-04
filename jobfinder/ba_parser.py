@@ -66,6 +66,28 @@ def is_elektroniker(beruf: str | None) -> bool:
     return bool(beruf) and bool(_ELEKTRONIKER_RE.match(beruf))
 
 
+_PFLEGE_RE = re.compile(r"^\s*pflegefach(mann|frau)\b", re.I)
+
+
+def is_pflegefach(beruf: str | None) -> bool:
+    """'Pflegefachmann/-frau (Ausbildung)' (not Pflegeassistent/in, ...)."""
+    return bool(beruf) and bool(_PFLEGE_RE.match(beruf))
+
+
+# What the app searches for: (label, Jobsuche area, search words, profession
+# test, has Elektroniker specialties).
+PROFILES: dict[str, tuple[str, str, str, Any, bool]] = {
+    "elektroniker_ausbildung": ("Ausbildung Elektroniker/in", "ausbildung", "Elektroniker/in", is_elektroniker, True),
+    "elektroniker_jobs": ("Jobs Elektroniker/in (Arbeit)", "jobs", "Elektroniker/in", is_elektroniker, True),
+    "pflege_ausbildung": ("Ausbildung Pflegefachmann/-frau", "ausbildung", "Pflegefachmann", is_pflegefach, False),
+}
+DEFAULT_PROFILE = "elektroniker_ausbildung"
+
+
+def profile(key: str) -> tuple[str, str, str, Any, bool]:
+    return PROFILES.get(key) or PROFILES[DEFAULT_PROFILE]
+
+
 def specialty_of(beruf: str | None) -> str:
     """'Elektroniker/in - Betriebstechnik' -> 'Betriebstechnik' ('' if none)."""
     if not beruf or not is_elektroniker(beruf):
@@ -81,8 +103,8 @@ def specialty_selected(specialty: str, selected: set[str]) -> bool:
 
 
 def build_search_url(was: str = "Elektroniker/in", wo: str = "", umkreis: int | None = None,
-                     page: int = 1) -> str:
-    params: list[tuple[str, str]] = [("suchbereich", "ausbildung"), ("was", was)]
+                     page: int = 1, suchbereich: str = "ausbildung") -> str:
+    params: list[tuple[str, str]] = [("suchbereich", suchbereich), ("was", was)]
     if wo.strip():
         params.append(("wo", wo.strip()))
         if umkreis:
@@ -214,6 +236,11 @@ class Job:
     required_documents: str = ""
     contact_text: str = ""                               # visible text of the contact box
     contact_status: str = ""   # "", "ok", "none", "external", "captcha-skipped", "error"
+    # --- check against the company's own website (contact_check.py)
+    check_status: str = ""                               # "bestätigt", "abweichend", ...
+    check_note: str = ""
+    recommended_email: str = ""                          # the address to use
+    website_emails: list[str] = field(default_factory=list)
 
     @property
     def url(self) -> str:
@@ -237,9 +264,10 @@ class SearchPage:
         return max(1, -(-self.max_results // max(1, self.size)))
 
 
-def parse_search(state: dict[str, Any], only_elektroniker: bool = True) -> SearchPage:
+def parse_search(state: dict[str, Any], only_elektroniker: bool = True, matcher: Any = None) -> SearchPage:
     """Jobs of a search result page.  With only_elektroniker=False every job
     of the page is kept (the user's own search link decides what is shown)."""
+    wanted = matcher or is_elektroniker
     result = state.get("suchergebnis")
     if not isinstance(result, dict):
         raise StateNotFound("No search result data on the page.")
@@ -247,7 +275,7 @@ def parse_search(state: dict[str, Any], only_elektroniker: bool = True) -> Searc
     jobs: list[Job] = []
     for item in items:
         berufe = [item.get("hauptberuf") or ""] + list(item.get("alleBerufe") or [])
-        beruf = next((b for b in berufe if is_elektroniker(b)), "")
+        beruf = next((b for b in berufe if wanted(b)), "")
         if not beruf and only_elektroniker:
             continue
         beruf = beruf or item.get("hauptberuf") or ""
