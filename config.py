@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 APP_NAME = "Bewerbung Attach Assistant"
 APP_ID = "BewerbungAttachAssistant"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.4.0"
 
 # The only OAuth scope the application requests.
 #
@@ -236,6 +236,11 @@ DEFAULTS: dict[str, Any] = {
     # While nothing is waiting, read the recent drafts ahead of time every
     # few seconds so a new PDF is attached and sent without delay.
     "auto_prefetch_seconds": 3.0,
+    # Bulk mode: pause between two e-mails (seconds, plus up to 30 % random)
+    # and the most e-mails per 24 hours (free Gmail accounts may send about
+    # 500 per day).
+    "bulk_delay_seconds": 20,
+    "bulk_daily_limit": 400,
     # Play a chime when an e-mail was sent.
     "play_sound": True,
     "scanner": {

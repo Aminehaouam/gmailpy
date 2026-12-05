@@ -523,3 +523,67 @@ def test_no_reconnect_without_saved_sign_in(make_app, config):
     app._reconnect_at = 0
     auto_tick(app)
     assert calls == [] and "Gmail sign-in needed" in app.banner.cget("text")
+
+
+def _pump(app, until, timeout=15):
+    import time
+    deadline = time.time() + timeout
+    while not until() and time.time() < deadline:
+        app.update()
+        time.sleep(0.02)
+    app.update()
+    return until()
+
+
+def test_bulk_tab_runs_one_by_one_with_pause_and_progress(make_app, backend, make_pdf, chimes, config):
+    def gastro(word):
+        return ms.alternative_draft("Bewerbung um einen Ausbildungsplatz zum Hotelfachmann (m/w/d)",
+                                    f"info@hotel{word.lower()}x.de",
+                                    body_plain=f"gerne möchte ich mich um einen Ausbildungsplatz zum Hotelfachmann "
+                                               f"(m/w/d) bei {word} bewerben. Mit freundlichen Grüßen")
+    ids = [backend.add_draft(gastro(w)) for w in ("Alpha", "Beta", "Gamma")]
+    for n, w in enumerate(("Alpha", "Beta", "Gamma", "Fehlt")):
+        make_pdf(f"Amine_Haouam_Ausbildung_Gastronomie_{w}.pdf", age=100 - n)
+    app, script = make_app()
+    app.dry_run_var.set(False)
+    app._on_dry_run_toggled()
+    connect(app)
+    app.bulk_delay_var.set(0)
+    app.bulk_start_run()
+    assert _pump(app, lambda: len(backend.sent) >= 1)
+    app.bulk_toggle_pause()                                      # pause after the current e-mail
+    assert "PAUSED" in app.bulk_state_label.cget("text")
+    _pump(app, lambda: not app._bulk_in_flight)
+    paused_at = len(backend.sent)
+    _pump(app, lambda: False, timeout=1)
+    assert len(backend.sent) == paused_at                        # nothing happens while paused
+    app.bulk_toggle_pause()                                      # continue
+    assert _pump(app, lambda: app._bulk_state == "finished")
+    assert [s["draft_id"] for s in backend.sent] == ids
+    assert "4 of 4 PDFs done (100 %)" in app.bulk_big.cget("text")
+    counts = app.bulk_counts.cget("text")
+    assert "Sent: 3" in counts and "No draft: 1" in counts and "Remaining: 0" in counts
+    rows = [app.bulk_tree.item(i)["values"] for i in app.bulk_tree.get_children()]
+    assert len(rows) == 4 and rows[0][3] == "kein Entwurf"
+    assert script.errors == script.warnings == []
+
+
+def test_bulk_stop_and_automatic_mode_waits(make_app, backend, make_pdf, chimes):
+    for w in ("Eins", "Zwei", "Drei"):
+        backend.add_draft(ms.alternative_draft("Bewerbung", f"info@{w.lower()}-hotel.de",
+                                               body_plain=f"Ich möchte mich bei {w} bewerben, mit Grüßen."))
+        make_pdf(f"Amine_Haouam_Ausbildung_Gastronomie_{w}.pdf", age=100)
+    app, _script = make_app()
+    app.dry_run_var.set(False)
+    app._on_dry_run_toggled()
+    connect(app)
+    app.bulk_delay_var.set(30)                                   # long pause between e-mails
+    app.bulk_start_run()
+    assert _pump(app, lambda: len(backend.sent) == 1 and not app._bulk_in_flight)
+    _pump(app, lambda: "next e-mail in" in app.bulk_state_label.cget("text"), timeout=2)
+    assert app._bulk_active and "next e-mail in" in app.bulk_state_label.cget("text")
+    app._auto_now()                                              # automatic mode does not interfere
+    assert not app._auto_running
+    app.bulk_stop_run()
+    _pump(app, lambda: False, timeout=0.5)
+    assert app._bulk_state == "stopped" and len(backend.sent) == 1 and not app._bulk_active

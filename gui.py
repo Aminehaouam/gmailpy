@@ -29,6 +29,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
+from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
 from attachment_manager import (
     AttachError,
     AttachmentManager,
@@ -698,6 +699,17 @@ class App(tk.Tk):
         self._last_problem: AutoResult | None = None
         self._watch_text = ""
         self._modal_depth = 0            # >0 while a dialog is open
+        # Bulk mode (tab "Bulk")
+        self._bulk: BulkRunner | None = None
+        self._bulk_active = False        # a bulk run exists (running or paused)
+        self._bulk_state = "idle"        # idle / loading / running / paused / stopped / finished
+        self._bulk_reason = ""
+        self._bulk_next_at = 0.0
+        self._bulk_in_flight = False
+        self._bulk_started = 0.0
+        self._bulk_sent_times: list[float] = []
+        self._bulk_step_times: list[float] = []   # seconds per handled PDF (recent)
+        self._bulk_step_start = 0.0
 
         self.title(f"{APP_NAME} {APP_VERSION}")
         self.geometry("1220x840")
@@ -779,12 +791,332 @@ class App(tk.Tk):
         self.attach_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.history_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.log_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
+        self.bulk_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.notebook.add(self.attach_tab, text="Attach")
+        self.notebook.add(self.bulk_tab, text="Bulk (many PDFs)")
         self.notebook.add(self.history_tab, text="Processing history")
         self.notebook.add(self.log_tab, text="Activity log")
         self._build_attach_tab(self.attach_tab)
         self._build_history_tab(self.history_tab)
         self._build_log_tab(self.log_tab)
+        self._build_bulk_tab(self.bulk_tab)
+
+    # ------------------------------------------------------------------
+    # Bulk mode: thousands of PDFs, one by one
+    # ------------------------------------------------------------------
+    def _build_bulk_tab(self, tab: ttk.Frame) -> None:
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(2, weight=1)
+        control = self._card(tab, "Bulk: every PDF of the folder into its own draft, one by one")
+        control.grid(row=0, column=0, sticky="ew")
+        ttk.Label(control, style="Card.TLabel", wraplength=1100, justify="left", text=(
+            "Goes through ALL PDFs of the Bewerbungen folder that were not sent yet (oldest first). Each PDF "
+            "goes only into the draft that clearly belongs to its company (subject, recipient or "
+            "'bei <Firma> bewerben'), is attached and sent. PDFs without a clear draft are skipped and "
+            "listed - they never stop the run. Stop and Pause take effect after the current e-mail.")).grid(
+            row=0, column=0, columnspan=8, sticky="w", pady=(0, 8))
+        self.bulk_start = ttk.Button(control, text="▶ Start", style="Accent.TButton", command=self.bulk_start_run)
+        self.bulk_pause = ttk.Button(control, text="⏸ Pause", command=self.bulk_toggle_pause)
+        self.bulk_stop = ttk.Button(control, text="■ Stop", style="Danger.TButton", command=self.bulk_stop_run)
+        self.bulk_retry = ttk.Button(control, text="↻ Retry skipped", command=self.bulk_retry_skipped)
+        self.bulk_report = ttk.Button(control, text="Save report (CSV)", command=self.bulk_save_report)
+        for col, button in enumerate((self.bulk_start, self.bulk_pause, self.bulk_stop, self.bulk_retry,
+                                      self.bulk_report)):
+            button.grid(row=1, column=col, sticky="w", padx=(0, 6))
+        self.bulk_delay_var = tk.IntVar(value=int(self.config_obj.data.get("bulk_delay_seconds", 20)))
+        self.bulk_limit_var = tk.IntVar(value=int(self.config_obj.data.get("bulk_daily_limit", 400)))
+        settings = ttk.Frame(control, style="Card.TFrame")
+        settings.grid(row=2, column=0, columnspan=6, sticky="w", pady=(8, 0))
+        ttk.Label(settings, text="Pause between e-mails (s):", style="Card.TLabel").pack(side="left")
+        ttk.Spinbox(settings, from_=0, to=600, width=5, textvariable=self.bulk_delay_var,
+                    command=self._bulk_save_settings).pack(side="left", padx=(4, 14))
+        ttk.Label(settings, text="Max. e-mails per 24 h:", style="Card.TLabel").pack(side="left")
+        ttk.Spinbox(settings, from_=1, to=2000, width=6, textvariable=self.bulk_limit_var,
+                    command=self._bulk_save_settings).pack(side="left", padx=(4, 0))
+
+        progress = self._card(tab, "Progress")
+        progress.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        progress.columnconfigure(0, weight=1)
+        self.bulk_big = ttk.Label(progress, style="Card.TLabel", font=self.fonts["title"] if "title" in self.fonts
+                                  else None, text="Not started.")
+        self.bulk_big.grid(row=0, column=0, sticky="w")
+        self.bulk_bar = ttk.Progressbar(progress, mode="determinate", maximum=1)
+        self.bulk_bar.grid(row=1, column=0, sticky="ew", pady=(6, 6))
+        self.bulk_counts = ttk.Label(progress, style="Card.TLabel")
+        self.bulk_counts.grid(row=2, column=0, sticky="w")
+        self.bulk_state_label = ttk.Label(progress, style="Card.TLabel", font=self.fonts.get("bold"))
+        self.bulk_state_label.grid(row=3, column=0, sticky="w", pady=(4, 0))
+        self.bulk_now = ttk.Label(progress, style="Card.TLabel")
+        self.bulk_now.grid(row=4, column=0, sticky="w")
+        self.bulk_speed = ttk.Label(progress, style="Card.TLabel", foreground="#5f6b7a")
+        self.bulk_speed.grid(row=5, column=0, sticky="w")
+
+        table_card = self._card(tab, "Results (newest first)")
+        table_card.grid(row=2, column=0, sticky="nsew", pady=(10, 0))
+        table_card.columnconfigure(0, weight=1)
+        table_card.rowconfigure(0, weight=1)
+        cols = (("time", "Time", 70), ("pdf", "PDF", 330), ("company", "Company", 150),
+                ("state", "Result", 120), ("detail", "Details", 520))
+        self.bulk_tree = ttk.Treeview(table_card, columns=[c[0] for c in cols], show="headings", height=8)
+        for key, title, width in cols:
+            self.bulk_tree.heading(key, text=title, anchor="w")
+            self.bulk_tree.column(key, width=width, anchor="w", stretch=key == "detail")
+        self.bulk_tree.tag_configure("sent", foreground="#166534")
+        self.bulk_tree.tag_configure("skipped", foreground="#9a3412")
+        scroll = ttk.Scrollbar(table_card, orient="vertical", command=self.bulk_tree.yview)
+        self.bulk_tree.configure(yscrollcommand=scroll.set)
+        self.bulk_tree.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        self._bulk_refresh()
+
+    @staticmethod
+    def _n(number: int) -> str:
+        return f"{number:,}".replace(",", ".")
+
+    def _bulk_save_settings(self) -> None:
+        try:
+            self.config_obj.data["bulk_delay_seconds"] = max(0, int(self.bulk_delay_var.get()))
+            self.config_obj.data["bulk_daily_limit"] = max(1, int(self.bulk_limit_var.get()))
+        except (tk.TclError, ValueError):
+            return
+        self._save_config()
+
+    def bulk_start_run(self) -> None:
+        if self._bulk_state in ("loading", "running", "paused"):
+            return
+        if self.gmail is None:
+            self.show_warning("Connect Gmail first.")
+            return
+        folder = Path(self.folder_var.get())
+        if not folder.is_dir():
+            self.show_warning(f"The folder does not exist:\n{folder}")
+            return
+        self._bulk_save_settings()
+        runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
+        self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"
+        self._bulk_reason, self._bulk_sent_times = "Reading the folder...", []
+        self.bulk_tree.delete(*self.bulk_tree.get_children())
+
+        def task() -> tuple[int, int]:
+            pdfs = runner.scan(folder)
+            self.worker.post(self._bulk_set_reason, f"{self._n(pdfs)} PDFs to do - loading your drafts...")
+            drafts = runner.load_drafts(progress=lambda i, total: self.worker.post(
+                self._bulk_set_reason, f"Loading drafts {self._n(i)} / {self._n(total)} ..."))
+            return pdfs, drafts
+
+        def done(future) -> None:
+            error = future.exception()
+            if error is not None:
+                self._bulk_state, self._bulk_reason = "stopped", f"Could not start: {error}"
+                self._bulk_active = False
+            else:
+                pdfs, drafts = future.result()
+                log.info("Bulk run: %s PDFs, %s drafts", pdfs, drafts)
+                self._bulk_started = time.monotonic()
+                self._bulk_state = "running"
+                self._bulk_schedule(0, "")
+            self._bulk_refresh()
+
+        self.worker.submit(task, done)
+        self._bulk_refresh()
+        self.after(500, self._bulk_tick)
+
+    def _bulk_eta_text(self, runner: BulkRunner) -> str:
+        """Speed and expected end: time per PDF (measured) + the pause
+        between e-mails, and extra days when the daily limit is reached."""
+        counts = runner.counts()
+        remaining, sent_24h = counts["pending"], runner.sent_last_24h()
+        handled = len(runner.items) - remaining
+        step = sum(self._bulk_step_times) / len(self._bulk_step_times) if self._bulk_step_times else 2.0
+        sent_share = (counts["sent"] + counts["dry_run"]) / handled if handled else 1.0
+        per_pdf = step + runner.delay_seconds * 1.15 * sent_share
+        text = (f"Speed: approx. {60 / max(per_pdf, 0.1):.1f} PDFs/min ({step:.1f} s per e-mail + "
+                f"{runner.delay_seconds:.0f} s pause) · sent in the last 24 h: {sent_24h} of max. {runner.daily_limit}")
+        if not remaining:
+            return text
+        to_send = remaining * sent_share
+        room = max(0, runner.daily_limit - sent_24h)
+        if to_send > room:
+            days = 1 + int((to_send - room) // runner.daily_limit)
+            return text + f" · about {self._n(int(to_send))} more e-mails: needs {days} more day(s) (daily limit)"
+        end = datetime.now() + timedelta(seconds=remaining * per_pdf)
+        return text + " · finished approx. " + end.strftime("%a %H:%M")
+
+    def _bulk_set_reason(self, text: str) -> None:
+        self._bulk_reason = text
+        self._bulk_refresh()
+
+    def bulk_toggle_pause(self) -> None:
+        if self._bulk_state == "running":
+            self._bulk_state, self._bulk_reason = "paused", "Paused by you - click 'Continue'."
+        elif self._bulk_state == "paused":
+            self._bulk_state = "running"
+            self._bulk_schedule(0, "")
+        self._bulk_refresh()
+
+    def bulk_stop_run(self) -> None:
+        if self._bulk_state in ("running", "paused", "loading"):
+            self._bulk_state = "stopped"
+            self._bulk_reason = "Stopped." + (" (after the current e-mail)" if self._bulk_in_flight else "")
+            self._bulk_active = self._bulk_in_flight
+        self._bulk_refresh()
+
+    def bulk_retry_skipped(self) -> None:
+        if self._bulk is None or self._bulk_state in ("loading", "running") or self._bulk_in_flight:
+            return
+        count = self._bulk.retry_skipped()
+        if not count:
+            self._bulk_set_reason("No skipped PDFs.")
+            return
+        runner = self._bulk
+        self._bulk_active, self._bulk_state = True, "loading"
+        self._bulk_reason = f"{count} skipped PDFs again - reloading drafts..."
+
+        def done(future) -> None:
+            self._bulk_state = "running" if future.exception() is None else "stopped"
+            self._bulk_schedule(0, "")
+            self._bulk_refresh()
+
+        self.worker.submit(lambda: runner.load_drafts(), done)
+        self._bulk_refresh()
+        self.after(500, self._bulk_tick)
+
+    def bulk_save_report(self) -> None:
+        if self._bulk is None or not self._bulk.items:
+            return
+        target = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
+                                              initialfile=f"bulk_report_{datetime.now():%Y-%m-%d_%H%M}.csv",
+                                              filetypes=[("CSV", "*.csv")])
+        if not target:
+            return
+        import csv
+        with open(target, "w", newline="", encoding="utf-8-sig") as fh:
+            writer = csv.writer(fh, delimiter=";")
+            writer.writerow(["PDF", "Firma", "Ergebnis", "Empfänger", "Betreff", "Zeit", "Details"])
+            for item in self._bulk.items:
+                writer.writerow([item.path.name, item.company, BULK_STATE_TEXT[item.state], item.recipient,
+                                 item.draft_subject, item.finished_at, item.detail])
+        self._bulk_set_reason(f"Report saved: {target}")
+
+    def _bulk_schedule(self, delay: float, reason: str) -> None:
+        self._bulk_next_at = time.monotonic() + delay
+        self._bulk_reason = reason
+
+    def _bulk_tick(self) -> None:
+        """Twice a second while a bulk run exists: start the next step when
+        its time has come, and refresh the countdown."""
+        if not self._bulk_active:
+            self._bulk_refresh()
+            return
+        if (self._bulk_state == "running" and not self._bulk_in_flight and self._bulk is not None
+                and time.monotonic() >= self._bulk_next_at):
+            if self._bulk.done:
+                self._bulk_state, self._bulk_active = "finished", False
+                self._bulk_reason = "Finished - all PDFs of this run are done."
+                self.done_sound_once()
+            else:
+                self._bulk_run_step()
+        self._bulk_refresh()
+        self.after(500, self._bulk_tick)
+
+    def done_sound_once(self) -> None:
+        if self.config_obj.data.get("play_sound", True):
+            play_success_sound(fallback=self.bell)
+
+    def _bulk_run_step(self) -> None:
+        runner, dry_run = self._bulk, self.dry_run_active
+        wait = runner.limit_wait()
+        if wait > 0:
+            when = (datetime.now() + timedelta(seconds=wait)).strftime("%a %H:%M")
+            self._bulk_schedule(wait, f"Daily limit of {runner.daily_limit} e-mails reached - continues by "
+                                      f"itself at {when}.")
+            return
+        self._bulk_in_flight = True
+        self._bulk_step_start = time.monotonic()
+        current = runner.items[runner.position]
+        self.bulk_now.configure(text=f"Now: {current.path.name}")
+
+        def done(future) -> None:
+            self._bulk_in_flight = False
+            self._bulk_step_times = (self._bulk_step_times + [time.monotonic() - self._bulk_step_start])[-30:]
+            error = future.exception()
+            if error is not None:          # unexpected: skip this PDF, keep going
+                log.exception("Bulk step failed", exc_info=error)
+                runner.position += 1
+                self._bulk_schedule(1, f"Unexpected error, PDF skipped: {error}")
+            else:
+                self._bulk_after_step(future.result())
+            if self._bulk_state == "stopped":
+                self._bulk_active = False
+            self._bulk_refresh()
+
+        self.worker.submit(lambda: runner.step(dry_run), done)
+
+    def _bulk_after_step(self, result) -> None:
+        item = result.item
+        if item is not None and not result.retry_same:
+            tag = "sent" if item.state in ("sent", "dry_run") else "skipped"
+            self.bulk_tree.insert("", 0, values=(item.finished_at, item.path.name, item.company,
+                                                 BULK_STATE_TEXT[item.state], item.detail), tags=(tag,))
+            children = self.bulk_tree.get_children()
+            if len(children) > 1000:
+                self.bulk_tree.delete(*children[1000:])
+            if item.state == "sent":
+                self._bulk_sent_times.append(time.monotonic())
+                self.refresh_history()
+                if self.config_obj.data.get("play_sound", True):
+                    play_success_sound(fallback=self.bell)
+        if self._bulk_state != "running":
+            return
+        if result.stop_reason:
+            self._bulk_state, self._bulk_reason = "paused", f"Paused: {result.stop_reason}"
+            if result.auth_problem:
+                self._set_gmail_state("expired")
+            return
+        if result.pause_seconds:
+            self._bulk_schedule(result.pause_seconds, f"Waiting: {item.detail}")
+            return
+        sent = item is not None and item.state in ("sent", "dry_run")
+        self._bulk_schedule(self._bulk.next_delay() if sent else 0.2, "")
+
+    def _bulk_refresh(self) -> None:
+        runner = self._bulk
+        if runner is None or not runner.items:
+            self.bulk_big.configure(text="Not started." if runner is None else "No PDFs to do.")
+            self.bulk_bar.configure(maximum=1, value=0)
+            self.bulk_counts.configure(text="")
+        else:
+            total, counts = len(runner.items), runner.counts()
+            handled = total - counts["pending"]
+            self.bulk_big.configure(text=f"{self._n(handled)} of {self._n(total)} PDFs done "
+                                         f"({handled * 100 // max(1, total)} %)")
+            self.bulk_bar.configure(maximum=max(1, total), value=handled)
+            sent_label = "Dry run" if self.dry_run_active else "Sent"
+            self.bulk_counts.configure(text=(
+                f"✔ {sent_label}: {self._n(counts['sent'] + counts['dry_run'])}     "
+                f"✖ No draft: {self._n(counts['no_draft'])}     ⚠ Several drafts: {self._n(counts['ambiguous'])}     "
+                f"✎ Draft unfinished: {self._n(counts['not_ready'])}     ? Name not readable: "
+                f"{self._n(counts['no_company'])}     ! Problems: {self._n(counts['problem'])}     "
+                f"… Remaining: {self._n(counts['pending'])}"))
+        state = {"idle": "Idle", "loading": "Starting", "running": "Running", "paused": "PAUSED",
+                 "stopped": "Stopped", "finished": "Finished"}[self._bulk_state]
+        reason = self._bulk_reason
+        if self._bulk_state == "running" and not self._bulk_in_flight:
+            left = self._bulk_next_at - time.monotonic()
+            if left > 0.5:
+                reason = (reason + " - " if reason else "") + f"next e-mail in {int(left + 0.5)} s"
+        if self._bulk_in_flight:
+            reason = "Working on the current PDF..."
+        dry = "  [DRY-RUN: nothing is sent]" if self.dry_run_active else ""
+        self.bulk_state_label.configure(text=f"{state}{dry}" + (f" - {reason}" if reason else ""))
+        if runner is not None and runner.items and self._bulk_started:
+            self.bulk_speed.configure(text=self._bulk_eta_text(runner))
+        running = self._bulk_state in ("loading", "running", "paused")
+        self.bulk_start.state(["disabled"] if running else ["!disabled"])
+        self.bulk_pause.state(["!disabled"] if self._bulk_state in ("running", "paused") else ["disabled"])
+        self.bulk_pause.configure(text="▶ Continue" if self._bulk_state == "paused" else "⏸ Pause")
+        self.bulk_stop.state(["!disabled"] if running else ["disabled"])
+        self.bulk_retry.state(["!disabled"] if runner is not None and not running else ["disabled"])
 
     def _build_attach_tab(self, tab: ttk.Frame) -> None:
         tab.columnconfigure(0, weight=2, uniform="cols")
@@ -1763,7 +2095,7 @@ class App(tk.Tk):
 
     def _auto_now(self) -> None:
         """One automatic check, if nothing else is going on."""
-        if (self.auto_check_var.get() and not self.busy and not self._auto_running
+        if (self.auto_check_var.get() and not self.busy and not self._auto_running and not self._bulk_active
                 and self._modal_depth == 0 and self.gmail is not None and self.current_pdf is None):
             folder = Path(self.folder_var.get())
             if folder.is_dir():

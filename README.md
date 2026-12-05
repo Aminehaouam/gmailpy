@@ -329,6 +329,39 @@ first (for example if the draft for the newest PDF does not exist yet).
 > Tip: close the draft in Gmail (browser or phone) before attaching.
 > Otherwise Gmail's autosave of the open draft could overwrite the change.
 
+### Bulk mode: thousands of PDFs and drafts (tab "Bulk (many PDFs)")
+
+For a folder with many application PDFs and many drafts already written:
+
+1. Connect Gmail, untick *Dry-run mode* (with dry-run on, the run only
+   shows what it would do), open the tab **Bulk (many PDFs)**, click **▶ Start**.
+2. The app reads the folder (every PDF not sent yet, oldest first) and loads
+   all drafts once (progress shown; a few minutes for thousands of drafts).
+3. Then it goes **one PDF at a time**: finds the one draft that clearly
+   belongs to the company (subject, recipient or "bei <Firma> bewerben"),
+   attaches the PDF and sends (or sends as it is if the draft already
+   contains this PDF). PDFs without a clear draft, with several drafts, an
+   unfinished draft or an unreadable name are **skipped and listed** – they
+   never stop the run.
+
+* **⏸ Pause / ▶ Continue** and **■ Stop** take effect after the current e-mail
+  (never in the middle of one). After a stop, *Start* continues with what is
+  left – sent PDFs are never sent again.
+* **Smart pauses:** a pause between two e-mails (default 20 s, plus a little
+  random variation), a **daily limit** (default 400 per 24 h – free Gmail
+  accounts may send about 500 a day; the run waits and continues by itself),
+  growing waits after connection problems or Gmail's rate limit (the same PDF
+  is tried again), and a full pause if a send had an unclear outcome (check
+  *Sent*, then *Continue*).
+* **Progress:** "X of Y PDFs done (Z %)", progress bar, counters (sent, no
+  draft, several drafts, unfinished, problems, remaining), what is happening
+  now incl. countdown to the next e-mail, speed, expected end (or how many
+  days the daily limit needs), and a result list (newest first).
+* **↻ Retry skipped** reloads the drafts and tries the skipped PDFs again
+  (e.g. after you wrote the missing drafts); **Save report (CSV)** saves every
+  PDF with its result.
+* The automatic folder watching waits while a bulk run is active.
+
 ### Fully automatic mode (no clicks)
 
 Set this once in the main window (the settings are saved):

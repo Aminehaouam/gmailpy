@@ -296,6 +296,15 @@ class Database:
             )
         log.info("History record #%s: send %s%s", record_id, send_status, f" ({note})" if note else "")
 
+    def sent_times_since(self, since_iso: str) -> list[str]:
+        """Times (UTC ISO) of e-mails sent after *since_iso*, oldest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT sent_at FROM processing_history WHERE send_status = ? AND sent_at > ? ORDER BY sent_at",
+                (SEND_SENT, since_iso),
+            ).fetchall()
+        return [r[0] for r in rows]
+
     def was_sent(self, sha256: str) -> bool:
         """True if an e-mail with this exact PDF was (or may have been) sent."""
         with self._connect() as conn:
