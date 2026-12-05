@@ -69,7 +69,7 @@ PARAGRAPHS = [
     "Da ich derzeit noch in Algerien lebe, würde ich mich sehr freuen, wenn wir uns zunächst in einem Videogespräch "
     "kennenlernen könnten.",
 ]
-ANLAGEN = "Lebenslauf, ÖSD-Zertifikat B2, Bachelorzeugnis, Abiturzeugnis mit Notenübersicht"
+ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "Abiturzeugnis mit Notenübersicht"]
 MAX_PDF_BYTES = 20 * 1024 * 1024
 PAGES = 6
 
@@ -349,8 +349,9 @@ def build_pdf(company: Company, assets: dict[str, Any], today: date | None = Non
     end = y + 20.04 + 14 + 29.1
     anlagen = end + 10
     line(left, anlagen, "Anlagen", "Carlito-Bold")
-    anlagen += 13
-    line(left, anlagen, ANLAGEN)
+    for item in ANLAGEN:                  # one per line, with a dash
+        anlagen += 13
+        line(left, anlagen, f"– {item}")
     if anlagen + 12 - shift > height - 30:
         raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
     page.save()
