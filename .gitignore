@@ -16,3 +16,4 @@ token*.json
 token.bin
 *.sqlite3
 logs/
+ausgabe/
