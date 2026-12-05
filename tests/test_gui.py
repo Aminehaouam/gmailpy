@@ -614,3 +614,21 @@ def test_bulk_tab_runs_a_csv_list(make_app, backend, chimes, tmp_path):
     assert len(backend.sent) == 3 and len(backend.created) == 3
     assert "Sent: 3" in app.bulk_counts.cget("text")
     assert script.errors == script.warnings == []
+
+
+def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
+    pytest.importorskip("openpyxl")
+    import test_pflege_csv as t
+    csv_file = tmp_path / "rohliste.csv"
+    csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS) + "\n", encoding="utf-8-sig")
+    backend.earlier_sent.append("someone@klinikum-nord.de")
+    app, script = make_app()
+    connect(app)
+    app.bulk_csv_var.set(str(csv_file))
+    app.bulk_html_var.set(str(tmp_path / "missing.html"))
+    app.bulk_curate()
+    assert _pump(app, lambda: "Curated:" in app.bulk_state_label.cget("text") or "failed" in app.bulk_state_label.cget("text"))
+    assert "Gmail 'Sent' checked" in app.bulk_state_label.cget("text")
+    assert (tmp_path / "rohliste_kuratiert.xlsx").exists()
+    assert app.bulk_csv_var.get().endswith("rohliste_kuratiert.csv") and app.bulk_source_var.get() == "csv"
+    assert "Klinikum Nord" not in (tmp_path / "rohliste_kuratiert.csv").read_text(encoding="utf-8-sig")

@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
 from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
-from pflege_csv import PRIORITIES, CsvRunner
+from pflege_csv import PRIORITIES, CsvRunner, curate, load_assets, read_csv, write_curated_csv, write_workbook
 from attachment_manager import (
     AttachError,
     AttachmentManager,
@@ -842,7 +842,9 @@ class App(tk.Tk):
         ttk.Label(csv_row, textvariable=self.bulk_csv_var, style="Card.TLabel", width=42).pack(side="left", padx=(6, 10))
         ttk.Button(csv_row, text="Bewerbungs_App.html...",
                    command=lambda: self._bulk_pick(self.bulk_html_var, "HTML", "*.html")).pack(side="left")
-        ttk.Label(csv_row, textvariable=self.bulk_html_var, style="Card.TLabel", width=36).pack(side="left", padx=(6, 10))
+        ttk.Label(csv_row, textvariable=self.bulk_html_var, style="Card.TLabel", width=30).pack(side="left", padx=(6, 10))
+        self.bulk_curate_button = ttk.Button(csv_row, text="Curate list (Excel)", command=self.bulk_curate)
+        self.bulk_curate_button.pack(side="left")
         self.bulk_prio_vars = {p: tk.BooleanVar(value=True) for p in PRIORITIES}
         ttk.Label(source, text="   Priorities (A ad, B trains, C care facility, D other):",
                   style="Card.TLabel").pack(side="left")
@@ -894,6 +896,60 @@ class App(tk.Tk):
         self.bulk_tree.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
         self._bulk_refresh()
+
+    def bulk_curate(self) -> None:
+        """Smart curation of a raw company list -> <name>_kuratiert.xlsx and
+        .csv next to it (with a Gmail "Sent" check per organisation when
+        Gmail is connected); the curated CSV becomes the list to send."""
+        if self._bulk_state in ("loading", "running", "paused"):
+            return
+        csv_path, html_path = Path(self.bulk_csv_var.get()), Path(self.bulk_html_var.get())
+        if not csv_path.is_file():
+            self.show_warning("Choose the raw company list (CSV) first.")
+            return
+        gmail = self.gmail
+        stop = {"flag": False}
+        self._bulk_stop_curation = stop
+        self.bulk_curate_button.state(["disabled"])
+        self._bulk_set_reason("Curating the list...")
+
+        def task():
+            rows = read_csv(csv_path)
+            sent = load_assets(html_path)["sent"] if html_path.is_file() else []
+            check = gmail.sent_to if gmail is not None else None
+            curation = curate(rows, sent, check, stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
+                self._bulk_set_reason, f"Curating: checking Gmail 'Sent' {self._n(n)} / {self._n(total)} ..."))
+            stem = csv_path.stem.replace("_kuratiert", "")
+            xlsx, out_csv = csv_path.with_name(f"{stem}_kuratiert.xlsx"), csv_path.with_name(f"{stem}_kuratiert.csv")
+            write_workbook(curation, xlsx)
+            write_curated_csv(curation, out_csv)
+            return curation, xlsx, out_csv
+
+        def done(future) -> None:
+            self.bulk_curate_button.state(["!disabled"])
+            error = future.exception()
+            if error is not None:
+                log.warning("Curation failed: %s", error)
+                self._bulk_set_reason(f"Curation failed: {error}")
+                return
+            curation, xlsx, out_csv = future.result()
+            counts = {p: sum(1 for c in curation.companies if c.priority == p) for p in PRIORITIES}
+            gmail_note = "Gmail 'Sent' checked" if curation.gmail_checked else "Gmail NOT checked (not connected)"
+            self.bulk_csv_var.set(str(out_csv))
+            self.bulk_source_var.set("csv")
+            self.config_obj.data["pflege_csv"] = str(out_csv)
+            self._save_config()
+            self._bulk_set_reason(
+                f"Curated: {self._n(len(curation.companies))} of {self._n(len(curation.rows))} companies "
+                f"(A {counts['A']}, B {counts['B']}, C {counts['C']}, D {counts['D']}); {gmail_note}. "
+                f"Saved {xlsx.name} - this list is now selected for sending.")
+            if sys.platform == "win32":
+                try:
+                    os.startfile(str(xlsx))   # type: ignore[attr-defined]
+                except OSError:
+                    pass
+
+        self.worker.submit(task, done)
 
     def _bulk_pick(self, var: tk.StringVar, label: str, pattern: str) -> None:
         name = filedialog.askopenfilename(parent=self, filetypes=[(label, pattern), ("All files", "*.*")])
@@ -1002,6 +1058,9 @@ class App(tk.Tk):
         self._bulk_refresh()
 
     def bulk_stop_run(self) -> None:
+        curation_stop = getattr(self, "_bulk_stop_curation", None)
+        if curation_stop is not None:
+            curation_stop["flag"] = True
         if self._bulk_state in ("running", "paused", "loading"):
             self._bulk_state = "stopped"
             self._bulk_reason = "Stopped." + (" (after the current e-mail)" if self._bulk_in_flight else "")

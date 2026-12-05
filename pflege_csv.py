@@ -138,6 +138,7 @@ class Company:
     score: int = 0
     reason: str = ""            # why this priority
     other_emails: list[str] = field(default_factory=list)
+    row_index: int = -1         # position in the original list
 
 
 def _emails_of(row: dict[str, str]) -> list[str]:
@@ -178,17 +179,23 @@ def _salutation(contact: str) -> tuple[str, str]:
     return anrede, line2
 
 
-def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = ()) -> tuple[list[Company], dict[str, list[str]]]:
+DUPLICATE = "doppelt (gleiche Organisation - eine Bewerbung an die beste Adresse)"
+
+
+def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
+                     row_reasons: dict[int, str] | None = None) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
-    ones by reason."""
+    ones by reason (row_reasons: original row position -> reason)."""
+    row_reasons = {} if row_reasons is None else row_reasons
     sent_keys = {domain_key(s) for s in sent if s} | {s.lower() for s in sent if s}
     skipped: dict[str, list[str]] = {}
     best: dict[str, Company] = {}
 
     def skip(reason: str, row: dict[str, str]) -> None:
         skipped.setdefault(reason, []).append(row.get("name", "?"))
+        row_reasons[index] = reason
 
-    for row in rows:
+    for index, row in enumerate(rows):
         name = re.sub(r"\s+", " ", row.get("name", "")).strip()
         emails = _emails_of(row)
         if not name or not emails:
@@ -212,18 +219,119 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = ()) -
             street=address.group(1) if address else "", city=f"{address.group(2)} {address.group(3)}" if address else "",
             anrede=anrede, line2=line2, beginn=start_year if start_year.isdigit() and start_year >= "2027" else "2027",
             score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
-            other_emails=[e for e in emails if e != chosen])
+            other_emails=[e for e in emails if e != chosen], row_index=index)
         key = domain_key(chosen)
         current = best.get(key)
         if current is None or (company.priority, -company.score, _rank_address(chosen)) < \
                 (current.priority, -current.score, _rank_address(current.email)):
             if current is not None:
-                skipped.setdefault("doppelt (gleiche Organisation)", []).append(current.name)
+                skipped.setdefault(DUPLICATE, []).append(current.name)
+                row_reasons[current.row_index] = DUPLICATE
             best[key] = company
         else:
-            skip("doppelt (gleiche Organisation)", row)
+            skip(DUPLICATE, row)
     chosen_list = sorted(best.values(), key=lambda c: (c.priority, -c.score, c.name))
     return chosen_list, skipped
+
+
+@dataclass
+class Curation:
+    rows: list[dict[str, str]]
+    companies: list[Company]
+    row_reasons: dict[int, str]
+    gmail_checked: bool = False
+
+    def counts(self) -> dict[str, int]:
+        result = {f"{p} - {PRIORITY_TEXT[p]}": sum(1 for c in self.companies if c.priority == p) for p in PRIORITIES}
+        for reason in self.row_reasons.values():
+            result[f"ausgelassen: {reason}"] = result.get(f"ausgelassen: {reason}", 0) + 1
+        return result
+
+
+GMAIL_SENT = "schon beworben (laut Gmail 'Gesendet')"
+
+
+def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Callable[[str], bool] | None = None,
+           progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Curation:
+    """Smart curation of a raw company list: the broad choice of
+    select_companies, plus (if sent_check is given) a search of Gmail "Sent"
+    for every chosen organisation - companies already written to outside the
+    app come off the list."""
+    row_reasons: dict[int, str] = {}
+    companies, _skipped = select_companies(rows, sent, row_reasons)
+    checked = False
+    if sent_check is not None:
+        kept = []
+        for n, company in enumerate(companies, 1):
+            if stop and stop():
+                kept.extend(companies[n - 1:])
+                break
+            if progress:
+                progress(n, len(companies))
+            if sent_check(domain_key(company.email)):
+                row_reasons[company.row_index] = GMAIL_SENT
+            else:
+                kept.append(company)
+        else:
+            checked = True
+        companies = kept
+    return Curation(rows, companies, row_reasons, checked)
+
+
+def write_workbook(curation: Curation, target: Path) -> None:
+    """Excel file: Auswahl (sorted A-D, chosen address, Anrede ... and all
+    original columns), Ausgelassen (every other row with its reason),
+    Übersicht."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    original = list(curation.rows[0].keys()) if curation.rows else []
+    book = Workbook()
+    chosen = book.active
+    chosen.title = "Auswahl"
+    chosen.append(["prioritaet", "prioritaet_text", "grund", "gewaehlte_email", "anrede", "empfaengerzeile",
+                   "beginn"] + original)
+    fills = {"A": "C6EFCE", "B": "DDEBF7", "C": "FFF2CC", "D": "F2F2F2"}
+    for c in curation.companies:
+        row = curation.rows[c.row_index] if 0 <= c.row_index < len(curation.rows) else {}
+        chosen.append([c.priority, PRIORITY_TEXT[c.priority], c.reason, c.email, c.anrede, c.line2, c.beginn]
+                      + [row.get(k, "") for k in original])
+        for cell in chosen[chosen.max_row][:7]:
+            cell.fill = PatternFill("solid", fgColor=fills[c.priority])
+    left_out = book.create_sheet("Ausgelassen")
+    left_out.append(["grund"] + original)
+    for index in sorted(curation.row_reasons):
+        left_out.append([curation.row_reasons[index]] + [curation.rows[index].get(k, "") for k in original])
+    overview = book.create_sheet("Übersicht")
+    overview.append(["", "Anzahl"])
+    for label, number in curation.counts().items():
+        overview.append([label, number])
+    overview.append(["Ausgewählt gesamt", len(curation.companies)])
+    overview.append(["Liste gesamt", len(curation.rows)])
+    overview.append(["Gmail 'Gesendet' geprüft", "ja" if curation.gmail_checked else "nein"])
+    for sheet in (chosen, left_out, overview):
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        sheet.freeze_panes = "A2"
+        for i, column in enumerate(sheet.columns, 1):
+            width = max(len(str(c.value or "")) for c in list(column)[:200]) + 2
+            sheet.column_dimensions[get_column_letter(i)].width = min(45, max(10, width))
+    chosen.auto_filter.ref = chosen.dimensions
+    left_out.auto_filter.ref = left_out.dimensions
+    book.save(target)
+
+
+def write_curated_csv(curation: Curation, target: Path) -> None:
+    """The chosen companies in the original format (+ choice columns) -
+    usable again as input for "Run from CSV"."""
+    original = list(curation.rows[0].keys()) if curation.rows else []
+    with open(target, "w", newline="", encoding="utf-8-sig") as fh:
+        writer = csv.writer(fh, delimiter=";")
+        writer.writerow(original + ["prioritaet", "grund"])
+        for c in curation.companies:
+            row = dict(curation.rows[c.row_index])
+            row["email"] = c.email                     # the chosen best address
+            writer.writerow([row.get(k, "") for k in original] + [c.priority, c.reason])
 
 
 def write_selection(companies: list[Company], target: Path) -> None:

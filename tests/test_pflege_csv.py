@@ -138,3 +138,32 @@ def test_folder_watcher_ignores_sent_pdfs(gmail, db, config, folder):
     (folder / "sent_pdfs").mkdir()
     (folder / "sent_pdfs" / "Amine_Haouam_Ausbildung_Pflegefachmann_X.pdf").write_bytes(b"%PDF-1.4 x %%EOF")
     assert sender.latest_pdf(folder) is None
+
+
+def test_curation_checks_gmail_and_writes_excel(tmp_path):
+    from openpyxl import load_workbook
+    from pflege_csv import GMAIL_SENT, curate, read_csv, write_curated_csv, write_workbook
+    data = rows()
+    checked = []
+
+    def sent_check(key):
+        checked.append(key)
+        return key == "klinikum-nord.de"            # written to outside the app
+    curation = curate(data, sent=["bewerbung@schon-beworben.de"], sent_check=sent_check)
+    names = {c.name for c in curation.companies}
+    assert "Klinikum Nord" not in names and curation.gmail_checked
+    assert GMAIL_SENT in curation.row_reasons.values()
+    assert len(curation.companies) + len(curation.row_reasons) == len(data)     # every row accounted for
+    write_workbook(curation, tmp_path / "k.xlsx")
+    book = load_workbook(tmp_path / "k.xlsx")
+    assert book["Auswahl"].max_row - 1 == len(curation.companies)
+    assert book["Ausgelassen"].max_row - 1 == len(curation.row_reasons)
+    write_curated_csv(curation, tmp_path / "k.csv")
+    again, _ = select_companies(read_csv(tmp_path / "k.csv"))             # usable as input again
+    assert {c.name for c in again} == names
+
+
+def test_curation_without_gmail():
+    from pflege_csv import curate
+    curation = curate(rows(), sent_check=None)
+    assert not curation.gmail_checked and curation.companies

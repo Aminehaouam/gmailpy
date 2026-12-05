@@ -386,6 +386,13 @@ karriere@, personal@ … – never Rettungsdienst/FSJ/press addresses).
 `python pflege_csv.py liste.csv Bewerbungs_App.html auswahl.csv` writes the
 chosen list without sending.
 
+**Curate list (Excel)** (same row) does this choice on its own for any raw
+list, before sending: it also searches your Gmail *Sent* folder for every
+chosen organisation (companies you wrote to outside the app are removed),
+then saves `<list>_kuratiert.xlsx` (sheets Auswahl / Ausgelassen with reason /
+Übersicht) and `<list>_kuratiert.csv` next to your list, opens the Excel file
+and selects the curated CSV for sending.
+
 The Sent search needs read access to Gmail: after this update you sign in
 once more (Gmail → Connect); the app still cannot delete, change or read
 your e-mails – it only searches *Sent*.
