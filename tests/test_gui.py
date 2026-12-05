@@ -587,3 +587,30 @@ def test_bulk_stop_and_automatic_mode_waits(make_app, backend, make_pdf, chimes)
     app.bulk_stop_run()
     _pump(app, lambda: False, timeout=0.5)
     assert app._bulk_state == "stopped" and len(backend.sent) == 1 and not app._bulk_active
+
+
+def test_bulk_tab_runs_a_csv_list(make_app, backend, chimes, tmp_path):
+    pytest.importorskip("reportlab")
+    import test_pflege_csv as t
+    html = tmp_path / "Bewerbungs_App.html"
+    import base64
+    import json
+    b64 = lambda data: base64.b64encode(data).decode()   # noqa: E731
+    html.write_text("<script>const DATA=" + json.dumps({
+        "font": b64(open(t.FONT, "rb").read()), "bold": b64(open(t.BOLD, "rb").read()), "base": b64(t._pdf(7)),
+        "cvPflege": b64(t._pdf(1)), "sig": b64(t._png()), "sent": []}) + ";</script>", encoding="utf-8")
+    csv_file = tmp_path / "liste.csv"
+    csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS[:4]) + "\n", encoding="utf-8-sig")
+    app, script = make_app()
+    app.dry_run_var.set(False)
+    app._on_dry_run_toggled()
+    connect(app)
+    app.bulk_delay_var.set(0)
+    app.bulk_source_var.set("csv")
+    app.bulk_csv_var.set(str(csv_file))
+    app.bulk_html_var.set(str(html))
+    app.bulk_start_run()
+    assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
+    assert len(backend.sent) == 3 and len(backend.created) == 3
+    assert "Sent: 3" in app.bulk_counts.cget("text")
+    assert script.errors == script.warnings == []

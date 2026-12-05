@@ -296,6 +296,15 @@ class Database:
             )
         log.info("History record #%s: send %s%s", record_id, send_status, f" ({note})" if note else "")
 
+    def sent_to_address(self, address: str) -> bool:
+        """True if this app sent (or may have sent) an e-mail to *address*."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM processing_history WHERE lower(draft_recipients) LIKE ? AND send_status IN (?, ?) LIMIT 1",
+                (f"%{address.lower()}%", SEND_SENT, SEND_UNKNOWN),
+            ).fetchone()
+        return row is not None
+
     def sent_times_since(self, since_iso: str) -> list[str]:
         """Times (UTC ISO) of e-mails sent after *since_iso*, oldest first."""
         with self._connect() as conn:

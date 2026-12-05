@@ -362,6 +362,34 @@ For a folder with many application PDFs and many drafts already written:
   PDF with its result.
 * The automatic folder watching waits while a bulk run is active.
 
+### Run from CSV (Pflegefachmann)
+
+In the **Bulk** tab choose **CSV list (Pflegefachmann)**, pick the CSV and
+`Desktop\bewsystem\Bewerbungs_App.html`, tick the priorities and click
+**▶ Start**. For each company the app builds the Anschreiben and the 6-page
+PDF exactly like Bewerbungs_App.html (it reads the fonts, CV, certificates,
+signature and sent list embedded in that page), saves it in
+`Bewerbungen\sent_pdfs\` (the folder watcher never looks there), creates the
+Gmail draft, attaches this exact PDF with the verified attach code and
+sends. Pause, Stop, daily limit, pause between e-mails, progress and report
+are those of the Bulk tab; *Dry-run* builds the PDFs and sends nothing.
+
+Company choice is broad – every company with a usable e-mail address:
+**A** job ad, **B** training proven on the website, **C** care facility
+(nursing home, hospital, clinic, ambulatory care, rehab), **D** everything
+else with an e-mail. Left out: no e-mail, pharmacies/doctor's practices/
+medical supply stores, companies already applied to (sent list of
+Bewerbungs_App.html, this app's history, and a search of Gmail *Sent* right
+before each e-mail – for the whole organisation), and duplicates (one
+application per organisation, to its best address: bewerbung@, ausbildung@,
+karriere@, personal@ … – never Rettungsdienst/FSJ/press addresses).
+`python pflege_csv.py liste.csv Bewerbungs_App.html auswahl.csv` writes the
+chosen list without sending.
+
+The Sent search needs read access to Gmail: after this update you sign in
+once more (Gmail → Connect); the app still cannot delete, change or read
+your e-mails – it only searches *Sent*.
+
 ### Fully automatic mode (no clicks)
 
 Set this once in the main window (the settings are saved):

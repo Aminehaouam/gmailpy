@@ -135,17 +135,26 @@ def _wrap_drafts_factory(drafts_factory: Callable[[], Any]) -> Callable[[], Any]
     def drafts() -> Any:
         return _Allowlist(
             drafts_factory(),
-            {"list": None, "list_next": None, "get": None, "update": None, "send": None},
+            # create: only GmailClient.create_draft ("Run from CSV")
+            {"list": None, "list_next": None, "get": None, "update": None, "send": None, "create": None},
             "users().drafts()",
         )
     return drafts
+
+
+def _wrap_messages_factory(messages_factory: Callable[[], Any]) -> Callable[[], Any]:
+    """Messages: SEARCH only (is there already a sent e-mail to X?).
+    Reading, sending, changing or deleting messages stays impossible."""
+    def messages() -> Any:
+        return _Allowlist(messages_factory(), {"list": None}, "users().messages()")
+    return messages
 
 
 def _wrap_users_factory(users_factory: Callable[[], Any]) -> Callable[[], Any]:
     def users() -> Any:
         return _Allowlist(
             users_factory(),
-            {"getProfile": None, "drafts": _wrap_drafts_factory},
+            {"getProfile": None, "drafts": _wrap_drafts_factory, "messages": _wrap_messages_factory},
             "users()",
         )
     return users
@@ -916,6 +925,32 @@ class GmailClient:
         log.info("Gmail confirmed update of draft %s (new message id %s)",
                  draft_id, (response.get("message") or {}).get("id"))
         return response
+
+    def create_draft(self, to: str, subject: str, body: str) -> str:
+        """Create a NEW plain-text draft (only used by "Run from CSV", which
+        then attaches the PDF with the verified attach code and sends it).
+        Returns the draft id."""
+        from email.message import EmailMessage
+        message = EmailMessage(policy=email.policy.SMTP)
+        message["To"] = to
+        message["Subject"] = subject
+        message.set_content(body)
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        response = self._execute(
+            self._service.users().drafts().create(userId="me", body={"message": {"raw": raw}}), "create draft")
+        draft_id = (response or {}).get("id")
+        if not draft_id:
+            raise GmailApiError("Gmail did not confirm the new draft.")
+        log.info("Created draft %s", draft_id)
+        return draft_id
+
+    def sent_to(self, address_or_domain: str) -> bool:
+        """True if the Sent folder has an e-mail to this address (or to any
+        address of this domain).  Search only - nothing is read."""
+        query = f"in:sent to:{address_or_domain}"
+        response = self._execute(
+            self._service.users().messages().list(userId="me", q=query, maxResults=1), "search sent mail")
+        return bool((response or {}).get("messages"))
 
     def send_draft(self, draft_id: str) -> dict[str, Any]:
         """Send the EXISTING draft *draft_id* (users.drafts.send).

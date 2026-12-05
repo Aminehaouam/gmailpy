@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 APP_NAME = "Bewerbung Attach Assistant"
 APP_ID = "BewerbungAttachAssistant"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 # The only OAuth scope the application requests.
 #
@@ -40,7 +40,10 @@ APP_VERSION = "1.4.0"
 # enabled sending ("auto_send") and only after the PDF was attached and
 # verified.  Creating/deleting drafts and messages.send stay blocked by
 # gmail_client.SafeGmailService.
-GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.compose"]
+# compose: drafts (read, create, update, send).  readonly: only used to
+# SEARCH the Sent folder before "Run from CSV" sends (never twice).
+GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.compose",
+                "https://www.googleapis.com/auth/gmail.readonly"]
 
 # Gmail limits (bytes).
 GMAIL_ATTACHMENT_LIMIT = 25 * 1024 * 1024       # user-facing attachment limit

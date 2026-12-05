@@ -1,6 +1,8 @@
 """Static guarantees about which Gmail operations the code can perform.
 
-* Drafts are never created or deleted; messages.send is never used.
+* Drafts are never deleted; messages.send is never used.  Drafts are created
+  only by GmailClient.create_draft (used only by "Run from CSV"), and messages
+  are only SEARCHED, only by GmailClient.sent_to.
 * drafts.send exists in exactly one place (GmailClient.send_draft) and is
   called from exactly one place (AttachmentManager._send, which runs only
   after a verified attachment and only when sending was requested).
@@ -48,16 +50,30 @@ def test_app_files_found():
 
 
 def test_no_create_delete_or_other_gmail_resources():
-    offenders = []
+    offenders, creates, searches, create_callers, search_callers = [], [], [], [], []
     for path in APP_FILES:
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        owner = _enclosing_functions(tree)
         for call in _calls(tree):
             receiver = call.func.value
-            if call.func.attr in FORBIDDEN_CALLS and _is_gmail_receiver(receiver):
+            where = (path.name, owner.get(id(call)))
+            if call.func.attr == "create" and _is_gmail_receiver(receiver):
+                creates.append(where)
+            elif call.func.attr in FORBIDDEN_CALLS and _is_gmail_receiver(receiver):
                 offenders.append(f"{path.name}:{call.lineno} {ast.unparse(call.func)}()")
-            if call.func.attr in GMAIL_RESOURCES and "users()" in ast.unparse(receiver):
+            if call.func.attr == "messages" and "users()" in ast.unparse(receiver):
+                searches.append(where)
+            elif call.func.attr in GMAIL_RESOURCES and "users()" in ast.unparse(receiver):
                 offenders.append(f"{path.name}:{call.lineno} {ast.unparse(call.func)}()")
+            if call.func.attr == "create_draft":
+                create_callers.append(where)
+            if call.func.attr == "sent_to":
+                search_callers.append(where)
     assert offenders == [], "Forbidden Gmail calls found: " + ", ".join(offenders)
+    assert creates == [("gmail_client.py", "create_draft")]
+    assert searches == [("gmail_client.py", "sent_to")]
+    assert {f for f, _ in create_callers} == {"pflege_csv.py"}
+    assert {f for f, _ in search_callers} == {"pflege_csv.py"}
 
 
 def test_sending_happens_in_exactly_one_place():
@@ -75,7 +91,7 @@ def test_sending_happens_in_exactly_one_place():
 
 
 def test_only_allowed_draft_operations_are_used():
-    allowed = {"list", "list_next", "get", "update", "send"}
+    allowed = {"list", "list_next", "get", "update", "send", "create"}
     used = set()
     for path in APP_FILES:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -104,4 +120,5 @@ def test_static_check_detects_a_create_call():
 
 def test_requested_scope_is_minimal():
     from config import GMAIL_SCOPES
-    assert GMAIL_SCOPES == ["https://www.googleapis.com/auth/gmail.compose"]
+    assert GMAIL_SCOPES == ["https://www.googleapis.com/auth/gmail.compose",
+                            "https://www.googleapis.com/auth/gmail.readonly"]

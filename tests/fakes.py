@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import email
 import email.policy
+import email.utils
 import hashlib
 import itertools
 import json
@@ -52,6 +53,8 @@ class FakeGmailBackend:
         self.fail_after: dict[str, list[BaseException]] = {}
         self.on_get_raw: Callable[[str], None] | None = None
         self.sent: list[dict[str, Any]] = []  # drafts that were sent
+        self.created: list[str] = []          # drafts created ("Run from CSV")
+        self.earlier_sent: list[str] = []     # addresses in "Sent" from before
         self._ids = itertools.count(1)
 
     # -- setup helpers ----------------------------------------------------
@@ -73,6 +76,13 @@ class FakeGmailBackend:
         n = next(self._ids)
         self.drafts[draft_id]["raw"] = raw
         self.drafts[draft_id]["message_id"] = f"m-{n:04d}"
+
+    def sent_addresses(self) -> list[str]:
+        found = [a.lower() for a in self.earlier_sent]
+        for item in self.sent:
+            msg = email.message_from_bytes(item["raw"], policy=email.policy.default)
+            found += [a.lower() for _n, a in email.utils.getaddresses([str(msg.get("To", ""))])]
+        return found
 
     def raw_of(self, draft_id: str) -> bytes:
         return self.drafts[draft_id]["raw"]
@@ -230,10 +240,42 @@ class _Drafts(_Forbidden):
         assert userId == "me"
         return _Request(self.backend, "drafts.send", {"body": body}, lambda: self.backend.send(body))
 
+    def create(self, userId: str, body: dict) -> _Request:
+        """Only "Run from CSV" creates drafts (recorded in backend.created)."""
+        assert userId == "me"
+
+        def fn() -> dict:
+            raw = base64.urlsafe_b64decode(body["message"]["raw"])
+            draft_id = self.backend.add_draft(raw, internal_date_ms=int(time.time() * 1000))
+            self.backend.created.append(draft_id)
+            return {"id": draft_id, "message": {"id": self.backend.drafts[draft_id]["message_id"]}}
+
+        return _Request(self.backend, "drafts.create", {"body": body}, fn)
+
     def __getattr__(self, name: str) -> Any:
-        if name in ("create", "delete"):
+        if name in ("delete",):
             return self._forbid(f"drafts.{name}")
         raise AttributeError(name)
+
+
+class _Messages(_Forbidden):
+    """Search only: "in:sent to:<address or domain>"."""
+
+    def __init__(self, backend: FakeGmailBackend):
+        self.backend = backend
+
+    def list(self, userId: str, q: str = "", maxResults: int = 100, **kw: Any) -> _Request:
+        assert userId == "me"
+
+        def fn() -> dict:
+            target = q.split("to:", 1)[1].strip().lower() if "to:" in q else ""
+            hits = [a for a in self.backend.sent_addresses() if target and (a == target or a.endswith("@" + target))]
+            return {"messages": [{"id": f"s{i}"} for i, _ in enumerate(hits)][:maxResults]} if hits else {}
+
+        return _Request(self.backend, "messages.list", {"q": q}, fn)
+
+    def __getattr__(self, name: str) -> Any:
+        return self._forbid(f"messages.{name}")
 
 
 class _Users(_Forbidden):
@@ -246,8 +288,11 @@ class _Users(_Forbidden):
     def drafts(self) -> _Drafts:
         return _Drafts(self.backend)
 
+    def messages(self) -> _Messages:
+        return _Messages(self.backend)
+
     def __getattr__(self, name: str) -> Any:
-        if name in ("messages", "threads", "settings", "labels", "history"):
+        if name in ("threads", "settings", "labels", "history"):
             return self._forbid(f"users.{name}")
         raise AttributeError(name)
 

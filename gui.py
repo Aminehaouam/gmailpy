@@ -30,6 +30,7 @@ from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
 from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
+from pflege_csv import PRIORITIES, CsvRunner
 from attachment_manager import (
     AttachError,
     AttachmentManager,
@@ -249,6 +250,8 @@ def _setup_style(root: tk.Tk) -> dict[str, str]:
     style.configure("Card.TLabelframe.Label", background=c["card"], foreground=c["header"], font=fonts["section"])
     style.configure("Card.TCheckbutton", background=c["card"], foreground=c["text"])
     style.map("Card.TCheckbutton", background=[("active", c["card"])])
+    style.configure("Card.TRadiobutton", background=c["card"], foreground=c["text"])
+    style.map("Card.TRadiobutton", background=[("active", c["card"])])
 
     style.configure("TButton", padding=(12, 6), background="#ffffff", foreground=c["text"],
                     bordercolor=c["border"], focuscolor=c["accent"], lightcolor="#ffffff", darkcolor="#ffffff")
@@ -823,6 +826,29 @@ class App(tk.Tk):
         for col, button in enumerate((self.bulk_start, self.bulk_pause, self.bulk_stop, self.bulk_retry,
                                       self.bulk_report)):
             button.grid(row=1, column=col, sticky="w", padx=(0, 6))
+        source = ttk.Frame(control, style="Card.TFrame")
+        source.grid(row=3, column=0, columnspan=6, sticky="w", pady=(8, 0))
+        self.bulk_source_var = tk.StringVar(value="folder")
+        ttk.Radiobutton(source, text="PDFs in the folder", value="folder", variable=self.bulk_source_var,
+                        style="Card.TRadiobutton").pack(side="left")
+        ttk.Radiobutton(source, text="CSV list (Pflegefachmann): Anschreiben + PDF, draft, attach, send",
+                        value="csv", variable=self.bulk_source_var, style="Card.TRadiobutton").pack(side="left", padx=(14, 0))
+        csv_row = ttk.Frame(control, style="Card.TFrame")
+        csv_row.grid(row=4, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        self.bulk_csv_var = tk.StringVar(value=self.config_obj.data.get("pflege_csv", ""))
+        self.bulk_html_var = tk.StringVar(value=self.config_obj.data.get("pflege_html") or str(
+            Path.home() / "Desktop" / "bewsystem" / "Bewerbungs_App.html"))
+        ttk.Button(csv_row, text="CSV...", command=lambda: self._bulk_pick(self.bulk_csv_var, "CSV", "*.csv")).pack(side="left")
+        ttk.Label(csv_row, textvariable=self.bulk_csv_var, style="Card.TLabel", width=42).pack(side="left", padx=(6, 10))
+        ttk.Button(csv_row, text="Bewerbungs_App.html...",
+                   command=lambda: self._bulk_pick(self.bulk_html_var, "HTML", "*.html")).pack(side="left")
+        ttk.Label(csv_row, textvariable=self.bulk_html_var, style="Card.TLabel", width=36).pack(side="left", padx=(6, 10))
+        self.bulk_prio_vars = {p: tk.BooleanVar(value=True) for p in PRIORITIES}
+        ttk.Label(source, text="   Priorities (A ad, B trains, C care facility, D other):",
+                  style="Card.TLabel").pack(side="left")
+        for prio in PRIORITIES:
+            ttk.Checkbutton(source, text=prio, variable=self.bulk_prio_vars[prio],
+                            style="Card.TCheckbutton").pack(side="left", padx=(4, 0))
         self.bulk_delay_var = tk.IntVar(value=int(self.config_obj.data.get("bulk_delay_seconds", 20)))
         self.bulk_limit_var = tk.IntVar(value=int(self.config_obj.data.get("bulk_daily_limit", 400)))
         settings = ttk.Frame(control, style="Card.TFrame")
@@ -869,6 +895,14 @@ class App(tk.Tk):
         scroll.grid(row=0, column=1, sticky="ns")
         self._bulk_refresh()
 
+    def _bulk_pick(self, var: tk.StringVar, label: str, pattern: str) -> None:
+        name = filedialog.askopenfilename(parent=self, filetypes=[(label, pattern), ("All files", "*.*")])
+        if name:
+            var.set(name)
+            self.config_obj.data["pflege_csv"] = self.bulk_csv_var.get()
+            self.config_obj.data["pflege_html"] = self.bulk_html_var.get()
+            self._save_config()
+
     @staticmethod
     def _n(number: int) -> str:
         return f"{number:,}".replace(",", ".")
@@ -892,14 +926,27 @@ class App(tk.Tk):
             self.show_warning(f"The folder does not exist:\n{folder}")
             return
         self._bulk_save_settings()
-        runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
+        if self.bulk_source_var.get() == "csv":
+            csv_path, html_path = Path(self.bulk_csv_var.get()), Path(self.bulk_html_var.get())
+            if not csv_path.is_file() or not html_path.is_file():
+                self.show_warning("Choose the CSV list and Bewerbungs_App.html (Desktop\\bewsystem) first.")
+                return
+            priorities = [p for p, var in self.bulk_prio_vars.items() if var.get()]
+            if not priorities:
+                self.show_warning("Tick at least one priority (A-D).")
+                return
+            runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, html_path, priorities)
+        else:
+            runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
         self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"
         self._bulk_reason, self._bulk_sent_times = "Reading the folder...", []
         self.bulk_tree.delete(*self.bulk_tree.get_children())
 
         def task() -> tuple[int, int]:
             pdfs = runner.scan(folder)
-            self.worker.post(self._bulk_set_reason, f"{self._n(pdfs)} PDFs to do - loading your drafts...")
+            skipped = getattr(runner, "skipped_at_start", {})
+            note = ("; left out: " + ", ".join(f"{k} {len(v)}" for k, v in skipped.items())) if skipped else ""
+            self.worker.post(self._bulk_set_reason, f"{self._n(pdfs)} to do{note} - loading your drafts...")
             drafts = runner.load_drafts(progress=lambda i, total: self.worker.post(
                 self._bulk_set_reason, f"Loading drafts {self._n(i)} / {self._n(total)} ..."))
             return pdfs, drafts
@@ -1097,7 +1144,10 @@ class App(tk.Tk):
                 f"✖ No draft: {self._n(counts['no_draft'])}     ⚠ Several drafts: {self._n(counts['ambiguous'])}     "
                 f"✎ Draft unfinished: {self._n(counts['not_ready'])}     ? Name not readable: "
                 f"{self._n(counts['no_company'])}     ! Problems: {self._n(counts['problem'])}     "
-                f"… Remaining: {self._n(counts['pending'])}"))
+                + "".join(f"{BULK_STATE_TEXT[k]}: {self._n(v)}     " for k, v in counts.items()
+                          if v and k not in ("sent", "dry_run", "no_draft", "ambiguous", "not_ready", "no_company",
+                                             "problem", "pending"))
+                + f"… Remaining: {self._n(counts['pending'])}"))
         state = {"idle": "Idle", "loading": "Starting", "running": "Running", "paused": "PAUSED",
                  "stopped": "Stopped", "finished": "Finished"}[self._bulk_state]
         reason = self._bulk_reason

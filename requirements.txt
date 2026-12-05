@@ -8,3 +8,7 @@ google-api-python-client>=2.100,<3
 google-auth>=2.23,<3
 google-auth-oauthlib>=1.2,<2
 google-auth-httplib2>=0.2,<1
+# "Run from CSV" (Anschreiben + PDF)
+reportlab>=4,<6
+pypdf>=4,<8
+pillow>=10,<14
