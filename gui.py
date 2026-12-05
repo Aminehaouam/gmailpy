@@ -16,6 +16,7 @@ import gc
 import logging
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -30,7 +31,8 @@ from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
 from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
-from pflege_csv import PRIORITIES, CsvRunner, curate, load_assets, read_csv, write_curated_csv, write_workbook
+from bereiche import BereichStore
+from pflege_csv import PRIORITIES, CsvRunner, curate, read_csv, write_curated_csv, write_workbook
 from attachment_manager import (
     AttachError,
     AttachmentManager,
@@ -795,14 +797,19 @@ class App(tk.Tk):
         self.history_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.log_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.bulk_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
+        self.bereiche_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.notebook.add(self.attach_tab, text="Attach")
         self.notebook.add(self.bulk_tab, text="Bulk (many PDFs)")
+        self.notebook.add(self.bereiche_tab, text="Bereiche")
         self.notebook.add(self.history_tab, text="Processing history")
         self.notebook.add(self.log_tab, text="Activity log")
         self._build_attach_tab(self.attach_tab)
         self._build_history_tab(self.history_tab)
         self._build_log_tab(self.log_tab)
+        self.bereiche = BereichStore(self.paths.root)
         self._build_bulk_tab(self.bulk_tab)
+        self._build_bereiche_tab(self.bereiche_tab)
+        self.after(1500, self._bereiche_auto_import)
 
     # ------------------------------------------------------------------
     # Bulk mode: thousands of PDFs, one by one
@@ -831,22 +838,23 @@ class App(tk.Tk):
         self.bulk_source_var = tk.StringVar(value="folder")
         ttk.Radiobutton(source, text="PDFs in the folder", value="folder", variable=self.bulk_source_var,
                         style="Card.TRadiobutton").pack(side="left")
-        ttk.Radiobutton(source, text="CSV list (Pflegefachmann): Anschreiben + PDF, draft, attach, send",
+        ttk.Radiobutton(source, text="Company list (CSV): Anschreiben + PDF, draft, attach, send",
                         value="csv", variable=self.bulk_source_var, style="Card.TRadiobutton").pack(side="left", padx=(14, 0))
         csv_row = ttk.Frame(control, style="Card.TFrame")
         csv_row.grid(row=4, column=0, columnspan=6, sticky="w", pady=(4, 0))
         self.bulk_csv_var = tk.StringVar(value=self.config_obj.data.get("pflege_csv", ""))
-        self.bulk_html_var = tk.StringVar(value=self.config_obj.data.get("pflege_html") or str(
-            Path.home() / "Desktop" / "bewsystem" / "Bewerbungs_App.html"))
-        ttk.Button(csv_row, text="CSV...", command=lambda: self._bulk_pick(self.bulk_csv_var, "CSV", "*.csv")).pack(side="left")
-        ttk.Label(csv_row, textvariable=self.bulk_csv_var, style="Card.TLabel", width=42).pack(side="left", padx=(6, 10))
-        ttk.Button(csv_row, text="Bewerbungs_App.html...",
-                   command=lambda: self._bulk_pick(self.bulk_html_var, "HTML", "*.html")).pack(side="left")
-        ttk.Label(csv_row, textvariable=self.bulk_html_var, style="Card.TLabel", width=30).pack(side="left", padx=(6, 10))
+        ttk.Label(csv_row, text="Bereich:", style="Card.TLabel").pack(side="left")
+        self.bulk_bereich_var = tk.StringVar(value=self.config_obj.data.get("bulk_bereich", "Pflegefachmann"))
+        self.bulk_bereich_box = ttk.Combobox(csv_row, textvariable=self.bulk_bereich_var, state="readonly", width=20,
+                                             values=[b.name for b in self.bereiche.all()])
+        self.bulk_bereich_box.pack(side="left", padx=(4, 12))
+        ttk.Button(csv_row, text="Company list (CSV)...",
+                   command=lambda: self._bulk_pick(self.bulk_csv_var, "CSV", "*.csv")).pack(side="left")
+        ttk.Label(csv_row, textvariable=self.bulk_csv_var, style="Card.TLabel", width=46).pack(side="left", padx=(6, 10))
         self.bulk_curate_button = ttk.Button(csv_row, text="Curate list (Excel)", command=self.bulk_curate)
         self.bulk_curate_button.pack(side="left")
         self.bulk_prio_vars = {p: tk.BooleanVar(value=True) for p in PRIORITIES}
-        ttk.Label(source, text="   Priorities (A ad, B trains, C care facility, D other):",
+        ttk.Label(source, text="   Priorities (A ad, B trains, C fitting company, D other):",
                   style="Card.TLabel").pack(side="left")
         for prio in PRIORITIES:
             ttk.Checkbutton(source, text=prio, variable=self.bulk_prio_vars[prio],
@@ -897,13 +905,200 @@ class App(tk.Tk):
         scroll.grid(row=0, column=1, sticky="ns")
         self._bulk_refresh()
 
+    def _bulk_bereich(self):
+        name = self.bulk_bereich_var.get()
+        self.config_obj.data["bulk_bereich"] = name
+        return next((b for b in self.bereiche.all() if b.name == name), None)
+
+    # ------------------------------------------------------------------
+    # Bereiche: one base PDF, signature and letter per Bereich
+    # ------------------------------------------------------------------
+    def _build_bereiche_tab(self, tab: ttk.Frame) -> None:
+        tab.columnconfigure(1, weight=1)
+        tab.rowconfigure(0, weight=1)
+        left = self._card(tab, "Bereiche")
+        left.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
+        self.bereich_list = tk.Listbox(left, height=12, width=24, exportselection=False, activestyle="none")
+        self.bereich_list.pack(fill="y", expand=True)
+        self.bereich_list.bind("<<ListboxSelect>>", lambda _e: self._bereich_show())
+        ttk.Button(left, text="+ New Bereich", command=self._bereich_new).pack(fill="x", pady=(8, 0))
+        ttk.Button(left, text="Find my files automatically", command=self._bereiche_auto_import).pack(fill="x", pady=(4, 0))
+        right = self._card(tab, "Selected Bereich")
+        right.grid(row=0, column=1, sticky="nsew")
+        right.columnconfigure(1, weight=1)
+        self.bereich_status = ttk.Label(right, style="Card.TLabel", font=self.fonts.get("bold"))
+        self.bereich_status.grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+        files = ttk.Frame(right, style="Card.TFrame")
+        files.grid(row=1, column=0, columnspan=4, sticky="w")
+        ttk.Button(files, text="Base PDF (whole application WITHOUT Anschreiben)...",
+                   command=lambda: self._bereich_file("basis")).pack(side="left")
+        ttk.Button(files, text="Signature (PNG/JPG)...",
+                   command=lambda: self._bereich_file("unterschrift")).pack(side="left", padx=(6, 0))
+        ttk.Label(files, text="   Anschreiben on page:", style="Card.TLabel").pack(side="left")
+        self.bereich_position = tk.IntVar(value=1)
+        ttk.Spinbox(files, from_=1, to=30, width=4, textvariable=self.bereich_position).pack(side="left", padx=(4, 0))
+        self.bereich_fields: dict[str, tk.StringVar] = {}
+        for row, (key, label) in enumerate((("name", "Name in the app"), ("titel", "Job title (subject + e-mail)"),
+                                            ("subject", "Subject in the letter"), ("file_word", "Word in the PDF name")), 2):
+            ttk.Label(right, text=label + ":", style="Card.TLabel").grid(row=row, column=0, sticky="w", pady=2)
+            var = tk.StringVar()
+            ttk.Entry(right, textvariable=var).grid(row=row, column=1, columnspan=3, sticky="ew", pady=2)
+            self.bereich_fields[key] = var
+        ttk.Label(right, text="Anschreiben (after the salutation; empty line = new paragraph; "
+                              "{fach} {firma} {ort} are filled in):", style="Card.TLabel").grid(
+            row=6, column=0, columnspan=4, sticky="w", pady=(8, 2))
+        self.bereich_text = tk.Text(right, height=14, wrap="word", font=self.fonts["small"], relief="solid", borderwidth=1)
+        self.bereich_text.grid(row=7, column=0, columnspan=4, sticky="nsew")
+        right.rowconfigure(7, weight=1)
+        ttk.Label(right, text="Anlagen (one per line):", style="Card.TLabel").grid(row=8, column=0, sticky="w", pady=(8, 2))
+        self.bereich_anlagen = tk.Text(right, height=4, wrap="none", font=self.fonts["small"], relief="solid", borderwidth=1)
+        self.bereich_anlagen.grid(row=9, column=0, columnspan=4, sticky="ew")
+        buttons = ttk.Frame(right, style="Card.TFrame")
+        buttons.grid(row=10, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        ttk.Button(buttons, text="Save", style="Accent.TButton", command=self._bereich_save).pack(side="left")
+        ttk.Button(buttons, text="Preview PDF", command=self._bereich_preview).pack(side="left", padx=(6, 0))
+        ttk.Button(buttons, text="Open folder", command=self._bereich_open_folder).pack(side="left", padx=(6, 0))
+        self._bereich_refresh_list()
+
+    def _bereich_refresh_list(self, select: str | None = None) -> None:
+        items = self.bereiche.all()
+        current = select or (self._bereich_current().key if self._bereich_current() else None)
+        self.bereich_list.delete(0, "end")
+        for b in items:
+            self.bereich_list.insert("end", ("✔ " if b.ready else "✖ ") + b.name)
+        keys = [b.key for b in items]
+        index = keys.index(current) if current in keys else 0
+        if items:
+            self.bereich_list.selection_set(index)
+        self.bulk_bereich_box.configure(values=[b.name for b in items])
+        self._bereich_show()
+
+    def _bereich_current(self):
+        try:
+            selection = self.bereich_list.curselection()
+        except tk.TclError:
+            return None
+        items = self.bereiche.all()
+        return items[selection[0]] if selection and selection[0] < len(items) else None
+
+    def _bereich_show(self) -> None:
+        b = self._bereich_current()
+        if b is None:
+            return
+        status = b.status()
+        names = {"basis": "Base PDF", "unterschrift": "Signature", "text": "Anschreiben text"}
+        self.bereich_status.configure(text=("READY" if b.ready else "NOT READY") + " - " + "   ".join(
+            f"{'✔' if v not in ('fehlt', 'nicht lesbar') else '✖'} {names[k]}: {v}" for k, v in status.items()))
+        for key, var in self.bereich_fields.items():
+            var.set(getattr(b, key))
+        self.bereich_position.set(b.letter_position)
+        self.bereich_text.delete("1.0", "end")
+        self.bereich_text.insert("1.0", "\n\n".join(b.paragraphs))
+        self.bereich_anlagen.delete("1.0", "end")
+        self.bereich_anlagen.insert("1.0", "\n".join(b.anlagen))
+
+    def _bereich_save(self, quiet: bool = False) -> None:
+        b = self._bereich_current()
+        if b is None:
+            return
+        for key, var in self.bereich_fields.items():
+            setattr(b, key, var.get().strip() or getattr(b, key))
+        text = self.bereich_text.get("1.0", "end")
+        b.paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+        b.anlagen = [a.strip().lstrip("-–").strip() for a in self.bereich_anlagen.get("1.0", "end").splitlines() if a.strip()]
+        try:
+            b.letter_position = max(1, int(self.bereich_position.get()))
+        except (tk.TclError, ValueError):
+            pass
+        b.save()
+        self._bereich_refresh_list(b.key)
+        if not quiet:
+            self._set_status(f"Bereich '{b.name}' saved.")
+
+    def _bereich_file(self, kind: str) -> None:
+        b = self._bereich_current()
+        if b is None:
+            return
+        types = [("PDF", "*.pdf")] if kind == "basis" else [("Image", "*.png *.jpg *.jpeg")]
+        name = filedialog.askopenfilename(parent=self, filetypes=types + [("All files", "*.*")])
+        if not name:
+            return
+        try:
+            b.set_file(kind, Path(name))
+        except Exception as exc:
+            self.show_error(f"Could not use this file: {exc}")
+            return
+        self._bereich_refresh_list(b.key)
+
+    def _bereich_new(self) -> None:
+        from tkinter import simpledialog
+        name = simpledialog.askstring(APP_NAME, "Name of the new Bereich (e.g. Mechatroniker):", parent=self)
+        if name and name.strip():
+            b = self.bereiche.create(name.strip())
+            self._bereich_refresh_list(b.key)
+
+    def _bereich_preview(self) -> None:
+        b = self._bereich_current()
+        if b is None:
+            return
+        self._bereich_save(quiet=True)
+        b = self._bereich_current()
+        if not b.ready:
+            self.show_warning("This Bereich is not ready yet: add the base PDF, the signature and the letter text.")
+            return
+        from bereiche import LetterTooLong, build_application
+        from pflege_csv import Company
+        sample = Company(name="Musterfirma GmbH", email="bewerbung@musterfirma.de", priority="A",
+                         street="Musterstraße 1", city="70173 Stuttgart", ort="Stuttgart",
+                         fach="Energie- und Gebäudetechnik")
+        try:
+            data = build_application(b, sample)
+        except LetterTooLong as exc:
+            self.show_warning(f"The Anschreiben does not fit on one page: {exc}. Shorten the text a little.")
+            return
+        target = b.path / "Vorschau.pdf"
+        target.write_bytes(data)
+        self._open_path(target)
+
+    def _bereich_open_folder(self) -> None:
+        b = self._bereich_current()
+        if b is not None:
+            self._open_path(b.path)
+
+    @staticmethod
+    def _open_path(path: Path) -> None:
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(path))   # type: ignore[attr-defined]
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except OSError:
+            pass
+
+    def _bereiche_auto_import(self) -> None:
+        """Find Bewerbungs_App.html / Bewerbungs_Bereiche*.zip on this PC and
+        import what is still missing (in the background)."""
+        store = self.bereiche
+
+        def done(future) -> None:
+            if future.exception() is not None:
+                log.warning("Automatic import failed: %s", future.exception())
+                return
+            imported = future.result()
+            if imported:
+                log.info("Imported: %s", ", ".join(imported))
+                self._set_status(f"Bereiche: {len(imported)} file(s) imported automatically.")
+            self._bereich_refresh_list()
+
+        self.worker.submit(store.auto_import, done)
+
     def bulk_curate(self) -> None:
         """Smart curation of a raw company list -> <name>_kuratiert.xlsx and
         .csv next to it (with a Gmail "Sent" check per organisation when
         Gmail is connected); the curated CSV becomes the list to send."""
         if self._bulk_state in ("loading", "running", "paused"):
             return
-        csv_path, html_path = Path(self.bulk_csv_var.get()), Path(self.bulk_html_var.get())
+        csv_path, bereich = Path(self.bulk_csv_var.get()), self._bulk_bereich()
         if not csv_path.is_file():
             self.show_warning("Choose the raw company list (CSV) first.")
             return
@@ -915,9 +1110,9 @@ class App(tk.Tk):
 
         def task():
             rows = read_csv(csv_path)
-            sent = load_assets(html_path)["sent"] if html_path.is_file() else []
+            sent = self.bereiche.sent_list()
             check = gmail.sent_to if gmail is not None else None
-            curation = curate(rows, sent, check, stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
+            curation = curate(rows, sent, check, bereich=bereich, stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
                 self._bulk_set_reason, f"Curating: checking Gmail 'Sent' {self._n(n)} / {self._n(total)} ..."))
             stem = csv_path.stem.replace("_kuratiert", "")
             xlsx, out_csv = csv_path.with_name(f"{stem}_kuratiert.xlsx"), csv_path.with_name(f"{stem}_kuratiert.csv")
@@ -983,15 +1178,20 @@ class App(tk.Tk):
             return
         self._bulk_save_settings()
         if self.bulk_source_var.get() == "csv":
-            csv_path, html_path = Path(self.bulk_csv_var.get()), Path(self.bulk_html_var.get())
-            if not csv_path.is_file() or not html_path.is_file():
-                self.show_warning("Choose the CSV list and Bewerbungs_App.html (Desktop\\bewsystem) first.")
+            csv_path, bereich = Path(self.bulk_csv_var.get()), self._bulk_bereich()
+            if not csv_path.is_file():
+                self.show_warning("Choose the company list (CSV) first.")
+                return
+            if bereich is None or not bereich.ready:
+                self.show_warning(f"The Bereich '{self.bulk_bereich_var.get()}' is not set up yet - open the tab "
+                                  "'Bereiche' and add its base PDF, signature and letter text.")
                 return
             priorities = [p for p, var in self.bulk_prio_vars.items() if var.get()]
             if not priorities:
                 self.show_warning("Tick at least one priority (A-D).")
                 return
-            runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, html_path, priorities)
+            runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, bereich, priorities,
+                               sent=self.bereiche.sent_list())
         else:
             runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
         self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"

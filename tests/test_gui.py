@@ -592,28 +592,45 @@ def test_bulk_stop_and_automatic_mode_waits(make_app, backend, make_pdf, chimes)
 def test_bulk_tab_runs_a_csv_list(make_app, backend, chimes, tmp_path):
     pytest.importorskip("reportlab")
     import test_pflege_csv as t
-    html = tmp_path / "Bewerbungs_App.html"
-    import base64
-    import json
-    b64 = lambda data: base64.b64encode(data).decode()   # noqa: E731
-    html.write_text("<script>const DATA=" + json.dumps({
-        "font": b64(open(t.FONT, "rb").read()), "bold": b64(open(t.BOLD, "rb").read()), "base": b64(t._pdf(7)),
-        "cvPflege": b64(t._pdf(1)), "sig": b64(t._png()), "sent": []}) + ";</script>", encoding="utf-8")
     csv_file = tmp_path / "liste.csv"
     csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS[:4]) + "\n", encoding="utf-8-sig")
     app, script = make_app()
+    pflege = app.bereiche.get("pflege")
+    pflege.file("basis").write_bytes(t._pdf(5))
+    pflege.file("unterschrift").write_bytes(t._png())
     app.dry_run_var.set(False)
     app._on_dry_run_toggled()
     connect(app)
     app.bulk_delay_var.set(0)
     app.bulk_source_var.set("csv")
     app.bulk_csv_var.set(str(csv_file))
-    app.bulk_html_var.set(str(html))
+    app.bulk_bereich_var.set("Pflegefachmann")
     app.bulk_start_run()
     assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
     assert len(backend.sent) == 3 and len(backend.created) == 3
     assert "Sent: 3" in app.bulk_counts.cget("text")
     assert script.errors == script.warnings == []
+
+
+def test_bereiche_tab_edits_and_saves(make_app, tmp_path):
+    import test_pflege_csv as t
+    app, script = make_app()
+    names = list(app.bereich_list.get(0, "end"))
+    assert any("Pflegefachmann" in n for n in names) and any("Gastronomie" in n for n in names)
+    app.bereich_list.selection_clear(0, "end")
+    app.bereich_list.selection_set([i for i, n in enumerate(names) if "Gastronomie" in n][0])
+    app._bereich_show()
+    assert "NOT READY" in app.bereich_status.cget("text")
+    app.bereich_text.insert("1.0", "erster Absatz bei {firma}.\n\nzweiter Absatz.")
+    app.bereich_anlagen.insert("1.0", "- Lebenslauf\nZeugnisse")
+    app._bereich_save()
+    gastro = app.bereiche.get("gastronomie")
+    assert gastro.paragraphs == ["erster Absatz bei {firma}.", "zweiter Absatz."]
+    assert gastro.anlagen == ["Lebenslauf", "Zeugnisse"]
+    gastro.file("basis").write_bytes(t._pdf(3))
+    gastro.file("unterschrift").write_bytes(t._png())
+    app._bereich_refresh_list("gastronomie")
+    assert "READY" in app.bereich_status.cget("text") and "NOT" not in app.bereich_status.cget("text")
 
 
 def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
@@ -625,7 +642,6 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     app, script = make_app()
     connect(app)
     app.bulk_csv_var.set(str(csv_file))
-    app.bulk_html_var.set(str(tmp_path / "missing.html"))
     app.bulk_curate()
     assert _pump(app, lambda: "Curated:" in app.bulk_state_label.cget("text") or "failed" in app.bulk_state_label.cget("text"))
     assert "Gmail 'Sent' checked" in app.bulk_state_label.cget("text")

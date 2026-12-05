@@ -9,8 +9,7 @@ import pytest
 pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
-from pflege_csv import (ALREADY, CsvRunner, build_pdf, check_pdf, mail_body, pdf_path,  # noqa: E402
-                        select_companies)
+from pflege_csv import ALREADY, CsvRunner, check_pdf, mail_body, pdf_path, select_companies  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -75,33 +74,51 @@ def test_broad_company_choice():
     assert by_name["Pflegeheim Sonne"].line2 == "z. Hd. Frau Petra Klein | Heimleitung"
     assert by_name["Betreutes Wohnen Linde"].priority == "D" and by_name["Betreutes Wohnen Linde"].email == "linde@web.de"
     assert by_name["DRK Tagespflege"].email == "personal@drk-ma.de"                 # not the Rettungsdienst address
-    assert "Apotheke am Markt" in skipped["kein Pflege-Arbeitgeber"]
+    assert "Apotheke am Markt" in skipped["passt nicht zum Beruf"]
     assert "Haus Alt" in skipped["schon beworben"] and "Ohne Mail" in skipped["ohne E-Mail"]
     assert [c.priority for c in companies] == sorted(c.priority for c in companies)
 
 
-def test_pdf_has_six_pages_and_mail_text(html, tmp_path):
-    from pflege_csv import load_assets
-    assets = load_assets(html)
-    company = select_companies(rows())[0][0]
-    data = build_pdf(company, assets)
-    assert check_pdf(data) is None
+@pytest.fixture
+def bereich(tmp_path):
+    """Pflege Bereich with a simulated 5-page base file and signature."""
+    from bereiche import BereichStore
+    store = BereichStore(tmp_path / "data")
+    b = store.get("pflege")
+    b.file("basis").write_bytes(_pdf(5))
+    b.file("unterschrift").write_bytes(_png())
+    return b
+
+
+def test_pdf_has_letter_first_then_base_file(bereich, tmp_path):
     from pypdf import PdfReader
+    from bereiche import build_application
+    company = select_companies(rows())[0][0]
+    data = build_application(bereich, company)
+    assert check_pdf(data, expected_pages=6) is None
     pages = [page.extract_text() for page in PdfReader(io.BytesIO(data)).pages]
-    assert "Mit freundlichen" in pages[0]                                         # Anschreiben first
-    assert "Seite 0" in pages[1] and "Seite 3" in pages[2] and "Seite 6" in pages[5]   # CV, then certificates
+    assert "Mit freundlichen" in pages[0] and "Seite 0" in pages[1] and "Seite 4" in pages[5]
+    bereich.letter_position = 2                                            # e.g. after a cover sheet
+    pages = [page.extract_text() for page in PdfReader(io.BytesIO(build_application(bereich, company))).pages]
+    assert "Seite 0" in pages[0] and "Mit freundlichen" in pages[1]
     first = pdf_path(tmp_path, company)
     first.write_bytes(data)
     assert pdf_path(tmp_path, company).name.endswith("_2.pdf")                   # never overwritten
     assert f"bei {company.name} bewerben." in mail_body(company)
 
 
-def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder, html, tmp_path):
-    csv_file = tmp_path / "liste.csv"
-    csv_file.write_text(HEADER + "\n" + "\n".join(ROWS) + "\n", encoding="utf-8-sig")
+def _csv(tmp_path, lines):
+    path = tmp_path / "liste.csv"
+    path.write_text(HEADER + "\n" + "\n".join(lines) + "\n", encoding="utf-8-sig")
+    return path
+
+
+def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder, bereich, tmp_path):
+    csv_file = _csv(tmp_path, ROWS)
     backend.earlier_sent.append("someone@residenz-a.de")                        # Gmail "Sent" knows it
     config.data["bulk_delay_seconds"] = 0
-    runner = CsvRunner(gmail, db, config.data, csv_file, html, priorities="ABCD")
+    runner = CsvRunner(gmail, db, config.data, csv_file, bereich, priorities="ABCD",
+                       sent=["bewerbung@schon-beworben.de"])
     total = runner.scan(folder)
     runner.load_drafts()
     while not runner.done:
@@ -111,9 +128,10 @@ def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder
     assert len(backend.created) == len(backend.sent) == total - 1
     for item in backend.sent:
         assert b"Amine_Haouam_Ausbildung_Pflegefachmann_" in item["raw"]
-    assert all(p.parent.name == "sent_pdfs" for p in (i.path for i in runner.items if i.state == "sent"))
-    # A second run sends nothing again.
-    again = CsvRunner(gmail, db, config.data, csv_file, html)
+        assert b"Pflegefachmann (m/w/d)" in item["raw"]
+    sent_paths = [i.path for i in runner.items if i.state == "sent"]
+    assert all(p.parent == folder / "sent_pdfs" / "Pflegefachmann" for p in sent_paths)
+    again = CsvRunner(gmail, db, config.data, csv_file, bereich, sent=["bewerbung@schon-beworben.de"])  # 2nd run: nothing
     again.scan(folder)
     again.load_drafts()
     while not again.done:
@@ -121,15 +139,66 @@ def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder
     assert again.counts()["sent"] == 0 and len(backend.sent) == total - 1
 
 
-def test_dry_run_builds_pdfs_but_sends_nothing(gmail, db, config, backend, folder, html, tmp_path):
-    csv_file = tmp_path / "liste.csv"
-    csv_file.write_text(HEADER + "\n" + ROWS[0] + "\n", encoding="utf-8-sig")
-    runner = CsvRunner(gmail, db, config.data, csv_file, html, priorities="C")
+def test_unready_bereich_is_refused(gmail, db, config, folder, tmp_path):
+    from bereiche import BereichStore
+    from pflege_csv import AssetError
+    empty = BereichStore(tmp_path / "data2").get("gastronomie")
+    runner = CsvRunner(gmail, db, config.data, _csv(tmp_path, ROWS[:1]), empty)
+    with pytest.raises(AssetError):
+        runner.scan(folder)
+
+
+def test_dry_run_builds_pdfs_but_sends_nothing(gmail, db, config, backend, folder, bereich, tmp_path):
+    runner = CsvRunner(gmail, db, config.data, _csv(tmp_path, ROWS[:1]), bereich, priorities="C")
     runner.scan(folder)
     runner.load_drafts()
     runner.step(True)
     assert runner.items[0].state == "dry_run" and runner.items[0].path.exists()
     assert backend.created == [] and backend.sent == []
+
+
+def test_automatic_import_from_html_and_zip(html, tmp_path):
+    import zipfile
+    from bereiche import BereichStore
+    store = BereichStore(tmp_path / "d")
+    assert not store.get("pflege").ready
+    done = store.auto_import([tmp_path / "nowhere", html.parent])
+    pflege, elektro = store.get("pflege"), store.get("elektroniker")
+    assert pflege.ready and pflege.status()["basis"] == "5 Seiten" and pflege.letter_position == 1
+    assert elektro.file("basis").exists() and elektro.letter_position == 2
+    assert "bewerbung@schon-beworben.de" in store.sent_list() and done
+    package = tmp_path / "pkg" / "Bewerbungs_Bereiche_Amine.zip"
+    package.parent.mkdir()
+    with zipfile.ZipFile(package, "w") as zf:
+        zf.writestr("bereiche/gastronomie/basis.pdf", _pdf(6))
+        zf.writestr("bereiche/gastronomie/unterschrift.png", _png())
+        zf.writestr("bereiche/../evil.txt", "x")
+    with zipfile.ZipFile(package, "a") as zf:
+        zf.writestr("bereiche/gastronomie/bereich.json", json.dumps(
+            {"key": "gastronomie", "name": "Gastronomie / Hotel", "file_word": "Gastronomie", "titel": "Koch",
+             "paragraphs": ["Absatz"], "letter_position": 2}))
+        zf.writestr("bereiche/bereits_gesendet.txt", "alt@firma.de\n")
+    other = BereichStore(tmp_path / "e")
+    other.import_zip(package)
+    gastro = other.get("gastronomie")
+    assert gastro.status()["basis"] == "6 Seiten" and gastro.letter_position == 2 and gastro.titel == "Koch"
+    assert "alt@firma.de" in other.sent_list()
+    assert not (tmp_path / "e" / "evil.txt").exists()
+    gastro.titel = "Selbst geändert"
+    gastro.save()
+    other.import_zip(package)                                                 # never overwrites own settings
+    assert other.get("gastronomie").titel == "Selbst geändert"
+
+
+def test_rules_per_bereich():
+    from bereiche import default_bereiche
+    gastro = next(b for b in default_bereiche() if b.key == "gastronomie")
+    data = [dict(zip(HEADER.split(";"), line.split(";"))) for line in (
+        "Hotel Adler;Hotel;Str. 1, 70173 Stuttgart;;info@hotel-adler.de;;unknown;;;;0;;",
+        "Imbiss Ecke;Imbiss;Str. 2, 70173 Stuttgart;;info@imbiss.de;;unknown;;;;0;;")]
+    chosen, skipped = select_companies(data, core_types=gastro.core_types, exclude=gastro.exclude)
+    assert [c.name for c in chosen] == ["Hotel Adler"] and chosen[0].priority == "C"
+    assert "Imbiss Ecke" in skipped["passt nicht zum Beruf"]
 
 
 def test_folder_watcher_ignores_sent_pdfs(gmail, db, config, folder):

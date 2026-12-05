@@ -36,7 +36,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -83,7 +83,7 @@ CORE_TYPES = re.compile(r"pflegeheim|krankenhaus|klinik|ambulant|pflegedienst|re
 _PREFERRED = ("bewerbung", "ausbildung", "azubi", "karriere", "jobs", "job", "personal", "hr", "recruiting",
               "pflegeschule", "schule")
 PRIORITIES = ("A", "B", "C", "D")
-PRIORITY_TEXT = {"A": "Stellenanzeige", "B": "bildet aus (belegt)", "C": "Pflegeeinrichtung",
+PRIORITY_TEXT = {"A": "Stellenanzeige", "B": "bildet aus (belegt)", "C": "passender Betrieb",
                  "D": "sonstige mit E-Mail"}
 
 
@@ -139,6 +139,8 @@ class Company:
     reason: str = ""            # why this priority
     other_emails: list[str] = field(default_factory=list)
     row_index: int = -1         # position in the original list
+    fach: str = ""              # Elektroniker specialty (from the job ad)
+    ort: str = ""
 
 
 def _emails_of(row: dict[str, str]) -> list[str]:
@@ -153,13 +155,13 @@ def _emails_of(row: dict[str, str]) -> list[str]:
     return found
 
 
-def _priority(row: dict[str, str], main_email: bool) -> tuple[str, str]:
+def _priority(row: dict[str, str], main_email: bool, core: re.Pattern = CORE_TYPES) -> tuple[str, str]:
     if row.get("ad_url") or row.get("ad_title"):
         return "A", "Stellenanzeige: " + (row.get("ad_title") or "")[:80]
     if (row.get("evidence") or "").lower() == "yes":
         return "B", "Ausbildung auf der Website belegt"
-    if main_email and CORE_TYPES.search((row.get("type") or "") + " " + (row.get("name") or "")):
-        return "C", f"{row.get('type') or 'Pflegeeinrichtung'} (bildet meist aus)"
+    if main_email and core.pattern and core.search((row.get("type") or "") + " " + (row.get("name") or "")):
+        return "C", f"{row.get('type') or 'passender Betrieb'} (bildet meist aus)"
     return "D", (row.get("type") or "sonstige") + ("" if main_email else ", nur Nebenadresse")
 
 
@@ -183,10 +185,14 @@ DUPLICATE = "doppelt (gleiche Organisation - eine Bewerbung an die beste Adresse
 
 
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
-                     row_reasons: dict[int, str] | None = None) -> tuple[list[Company], dict[str, list[str]]]:
+                     row_reasons: dict[int, str] | None = None, core_types: str | None = None,
+                     exclude: str | None = None) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
-    ones by reason (row_reasons: original row position -> reason)."""
+    ones by reason (row_reasons: original row position -> reason).
+    core_types / exclude: the Bereich's rules (default: Pflege)."""
     row_reasons = {} if row_reasons is None else row_reasons
+    core = re.compile(core_types, re.I) if core_types is not None else CORE_TYPES
+    never = re.compile(exclude, re.I) if exclude else (NOT_CARE if exclude is None else None)
     sent_keys = {domain_key(s) for s in sent if s} | {s.lower() for s in sent if s}
     skipped: dict[str, list[str]] = {}
     best: dict[str, Company] = {}
@@ -201,8 +207,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         if not name or not emails:
             skip("ohne E-Mail", row)
             continue
-        if NOT_CARE.search(f"{row.get('type', '')} {name}"):
-            skip("kein Pflege-Arbeitgeber", row)
+        if never is not None and never.search(f"{row.get('type', '')} {name}"):
+            skip("passt nicht zum Beruf", row)
             continue
         main = (row.get("email") or "").lower().strip()
         ranked = sorted(emails, key=_rank_address)
@@ -210,7 +216,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         if any(domain_key(e) in sent_keys or e in sent_keys for e in emails):
             skip("schon beworben", row)
             continue
-        priority, why = _priority(row, chosen == main)
+        priority, why = _priority(row, chosen == main, core)
         address = re.match(r"^(.+?),\s*(\d{5})\s+(.+)$", row.get("address") or "")
         anrede, line2 = _salutation(row.get("contact", ""))
         start_year = (row.get("ad_start") or "")[:4]
@@ -219,7 +225,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             street=address.group(1) if address else "", city=f"{address.group(2)} {address.group(3)}" if address else "",
             anrede=anrede, line2=line2, beginn=start_year if start_year.isdigit() and start_year >= "2027" else "2027",
             score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
-            other_emails=[e for e in emails if e != chosen], row_index=index)
+            other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
+            ort=address.group(3) if address else "")
         key = domain_key(chosen)
         current = best.get(key)
         if current is None or (company.priority, -company.score, _rank_address(chosen)) < \
@@ -252,13 +259,15 @@ GMAIL_SENT = "schon beworben (laut Gmail 'Gesendet')"
 
 
 def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Callable[[str], bool] | None = None,
-           progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Curation:
+           progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None,
+           bereich: Any = None) -> Curation:
     """Smart curation of a raw company list: the broad choice of
     select_companies, plus (if sent_check is given) a search of Gmail "Sent"
     for every chosen organisation - companies already written to outside the
     app come off the list."""
     row_reasons: dict[int, str] = {}
-    companies, _skipped = select_companies(rows, sent, row_reasons)
+    rules = {"core_types": bereich.core_types, "exclude": bereich.exclude} if bereich is not None else {}
+    companies, _skipped = select_companies(rows, sent, row_reasons, **rules)
     checked = False
     if sent_check is not None:
         kept = []
@@ -375,104 +384,8 @@ def load_assets(html_path: Path) -> dict[str, Any]:
         raise AssetError(f"In Bewerbungs_App.html fehlt {exc}.") from exc
 
 
-_FONTS_READY: set[int] = set()
-
-
-def _register_fonts(assets: dict[str, Any]) -> None:
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    key = id(assets)
-    if key in _FONTS_READY:
-        return
-    pdfmetrics.registerFont(TTFont("Carlito", io.BytesIO(assets["font"])))
-    pdfmetrics.registerFont(TTFont("Carlito-Bold", io.BytesIO(assets["bold"])))
-    _FONTS_READY.add(key)
-
-
-def _wrap(text: str, font: str, size: float, width: float) -> list[str]:
-    from reportlab.pdfbase import pdfmetrics
-    out, cur = [], ""
-    for word in text.replace("Online-", "Online- ").split(" "):
-        candidate = (cur + ("" if cur.endswith("Online-") else " ") + word).strip()
-        if pdfmetrics.stringWidth(candidate, font, size) <= width:
-            cur = candidate
-        else:
-            out.append(cur)
-            cur = word
-    out.append(cur)
-    return out
-
-
 class LetterTooLong(Exception):
     pass
-
-
-def build_pdf(company: Company, assets: dict[str, Any], today: date | None = None) -> bytes:
-    """Anschreiben, CV, certificates (base.pdf pages 3-6) - letter and layout
-    of the Pflege PDF of Bewerbungs_App.html, Anschreiben first."""
-    from pypdf import PdfReader, PdfWriter
-    from reportlab.lib.utils import ImageReader
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfgen import canvas
-
-    _register_fonts(assets)
-    width, height, left, right, shift = 595.3, 841.9, 85.08, 510.3, 30
-    buffer = io.BytesIO()
-    page = canvas.Canvas(buffer, pagesize=(width, height))
-
-    def line(x: float, top: float, text: str, font: str = "Carlito", size: float = 11, align_right: bool = False):
-        y = height - (top - shift + 11.52)
-        page.setFont(font, size)
-        if align_right:
-            page.drawString(right - pdfmetrics.stringWidth(text, font, size), y, text)
-        else:
-            page.drawString(x, y, text)
-
-    for i, text in enumerate(SENDER):
-        line(0, 70.07 + 13.44 * i, text, align_right=True)
-    # Recipient block: long names are wrapped, empty lines left out.
-    recipient = _wrap(company.name, "Carlito", 11, right - left) + [company.line2, company.street, company.city]
-    recipient = [t for t in recipient if t.strip()]
-    if len(recipient) > 5:
-        raise LetterTooLong("Empfängerblock zu lang")
-    for i, text in enumerate(recipient):
-        line(left, 137.15 + 13.44 * i, text)
-    line(0, 190.9, (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
-    y = 238.77
-    for text in _wrap(f"{SUBJECT} {company.beginn}", "Carlito-Bold", 12.5, right - left):
-        line(left, y + 2.25, text, "Carlito-Bold", 12.5)
-        y += 17.04
-    top = y + (293.63 - 238.77 - 2 * 17.04)
-    line(left, top, company.anrede)
-    y = top + 22
-    for paragraph in PARAGRAPHS:
-        for text in _wrap(paragraph, "Carlito", 11, right - left + 0.5):
-            line(left, y, text)
-            y += 12
-        y += 8
-    y -= 8
-    line(left, y + 20.04, "Mit freundlichen Grüßen")
-    page.drawImage(ImageReader(io.BytesIO(assets["sig"])), left + 7.53, height - (y - shift + 20.04 + 14 + 29.1) + 5.56,
-                   86.7, 29.1, mask="auto")
-    end = y + 20.04 + 14 + 29.1
-    anlagen = end + 10
-    line(left, anlagen, "Anlagen", "Carlito-Bold")
-    for item in ANLAGEN:                  # one per line, with a dash
-        anlagen += 13
-        line(left, anlagen, f"– {item}")
-    if anlagen + 12 - shift > height - 30:
-        raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
-    page.save()
-
-    writer = PdfWriter()
-    writer.add_page(PdfReader(io.BytesIO(buffer.getvalue())).pages[0])   # 1. Anschreiben
-    writer.add_page(PdfReader(io.BytesIO(assets["cv"])).pages[0])        # 2. Lebenslauf
-    base = PdfReader(io.BytesIO(assets["base"]))
-    for index in (3, 4, 5, 6):
-        writer.add_page(base.pages[index])
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue()
 
 
 def safe_name(name: str) -> str:
@@ -481,8 +394,8 @@ def safe_name(name: str) -> str:
     return cleaned[:90] or "Firma"
 
 
-def pdf_path(folder: Path, company: Company) -> Path:
-    base = folder / f"Amine_Haouam_Ausbildung_{JOB_TITLE}_{safe_name(company.name)}.pdf"
+def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE) -> Path:
+    base = folder / f"Amine_Haouam_Ausbildung_{file_word}_{safe_name(company.name)}.pdf"
     path, n = base, 2
     while path.exists():
         path = base.with_name(f"{base.stem}_{n}.pdf")
@@ -497,19 +410,21 @@ def mail_body(company: Company) -> str:
             "vorzustellen.\n\nMit freundlichen Grüßen\nAmine Haouam")
 
 
-def check_pdf(data: bytes) -> str | None:
+def check_pdf(data: bytes, expected_pages: int = PAGES) -> str | None:
     from pypdf import PdfReader
     if len(data) > MAX_PDF_BYTES:
         return f"PDF zu groß ({len(data) // 1024 // 1024} MB)"
     pages = len(PdfReader(io.BytesIO(data)).pages)
-    if pages != PAGES:
-        return f"PDF hat {pages} statt {PAGES} Seiten"
+    if pages != expected_pages:
+        return f"PDF hat {pages} statt {expected_pages} Seiten"
     return None
 
 
 # --------------------------------------------------------------------------
 # Runner (same step interface as bulk_runner.BulkRunner -> Bulk tab)
 # --------------------------------------------------------------------------
+
+from bereiche import fach_of  # noqa: E402
 
 from bulk_runner import (DRY, NO_DRAFT, NOT_READY, PENDING, PROBLEM, SENT, STATE_TEXT,  # noqa: E402
                          BulkItem, StepResult)
@@ -526,11 +441,12 @@ class CsvItem(BulkItem):
 class CsvRunner:
     """Builds and sends one application per step."""
 
-    def __init__(self, gmail, db, settings: dict[str, Any], csv_path: Path, html_path: Path,
-                 priorities: Iterable[str] = PRIORITIES, clock: Callable[[], float] = time.time):
+    def __init__(self, gmail, db, settings: dict[str, Any], csv_path: Path, bereich: Any,
+                 priorities: Iterable[str] = PRIORITIES, clock: Callable[[], float] = time.time,
+                 sent: Iterable[str] = ()):
         from attachment_manager import AttachmentManager
         self.gmail, self.db, self.settings, self.clock = gmail, db, settings, clock
-        self.csv_path, self.html_path = Path(csv_path), Path(html_path)
+        self.csv_path, self.bereich, self.sent = Path(csv_path), bereich, list(sent)
         self.priorities = set(priorities)
         self.manager = AttachmentManager(gmail, db)
         self.items: list[CsvItem] = []
@@ -543,10 +459,14 @@ class CsvRunner:
 
     # the Bulk tab calls these two at the start
     def scan(self, folder: Path) -> int:
-        self.assets = load_assets(self.html_path)
-        self.out_dir = Path(folder) / "sent_pdfs"
+        if not self.bereich.ready:
+            missing = [k for k, v in self.bereich.status().items() if v in ("fehlt", "nicht lesbar")]
+            raise AssetError(f"Bereich '{self.bereich.name}' ist noch nicht eingerichtet (fehlt: {', '.join(missing)}) "
+                             "- im Tab 'Bereiche' ergänzen.")
+        self.out_dir = Path(folder) / "sent_pdfs" / self.bereich.file_word
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        companies, self.skipped_at_start = select_companies(read_csv(self.csv_path), self.assets["sent"])
+        companies, self.skipped_at_start = select_companies(
+            read_csv(self.csv_path), self.sent, core_types=self.bereich.core_types, exclude=self.bereich.exclude)
         self.items = [CsvItem(path=Path(c.name), company=c.name, recipient=c.email, data=c)
                       for c in companies if c.priority in self.priorities]
         self.position = 0
@@ -559,7 +479,7 @@ class CsvRunner:
         self._drafts_by_address = {}
         for info in infos:
             for _kind, _name, address in info.recipients:
-                if info.subject.startswith(SUBJECT):
+                if info.subject.startswith("Bewerbung um"):
                     self._drafts_by_address[address.lower()] = info
         return len(infos)
 
@@ -635,7 +555,8 @@ class CsvRunner:
         from file_scanner import PdfFile, sha256_of_file
         from gmail_client import GmailApiError, GmailAuthError, GmailError, GmailNetworkError
         company = item.data
-        assert company is not None and self.out_dir is not None and self.assets is not None
+        from bereiche import BODY, LetterTooLong as TooLong, build_application, fill
+        assert company is not None and self.out_dir is not None
         # Never twice: this app's history, then Gmail "Sent" (whole organisation).
         if self.db.sent_to_address(company.email):
             return self._skip(item, ALREADY, "laut Verlauf dieser App schon gesendet")
@@ -650,18 +571,22 @@ class CsvRunner:
             return self._stop_or_skip(item, exc)
         # Anschreiben + PDF
         try:
-            data = build_pdf(company, self.assets)
-        except LetterTooLong as exc:
+            data = build_application(self.bereich, company)
+        except TooLong as exc:
             return self._skip(item, INVALID, str(exc))
-        problem = check_pdf(data)
+        problem = check_pdf(data, expected_pages=self._expected_pages())
         if problem:
             return self._skip(item, INVALID, problem)
-        path = pdf_path(self.out_dir, company)
+        path = pdf_path(self.out_dir, company, self.bereich.file_word)
         path.write_bytes(data)
         item.path = path
         st = path.stat()
         pdf = PdfFile(path=path, size=st.st_size, mtime=st.st_mtime, sha256=sha256_of_file(path))
-        item.draft_subject = SUBJECT
+        values = {"titel": fill(self.bereich.titel, {"fach": company.fach, "ort": company.ort}),
+                  "beginn": company.beginn, "fach": company.fach, "ort": company.ort}
+        subject = fill(self.bereich.mail_subject, values)
+        body = fill(BODY, {**values, "anrede": company.anrede, "firma": company.name})
+        item.draft_subject = subject
         if dry_run:
             item.state, item.detail = DRY, f"PDF erstellt ({path.name}); würde an {company.email} gesendet"
             return StepResult(item)
@@ -669,7 +594,7 @@ class CsvRunner:
         try:
             draft = self._drafts_by_address.get(company.email)
             if draft is None:
-                draft = self.gmail.get_draft_info(self.gmail.create_draft(company.email, SUBJECT, mail_body(company)))
+                draft = self.gmail.get_draft_info(self.gmail.create_draft(company.email, subject, body))
             plan = self.manager.prepare(pdf, company.name, draft)
             outcome = self.manager.execute(plan, dry_run=False, send=True)
         except DuplicateAttachmentError as exc:
@@ -696,6 +621,10 @@ class CsvRunner:
         if outcome.send_status == SEND_UNKNOWN:
             return StepResult(item, stop_reason="Senden mit unklarem Ergebnis - bitte 'Gesendet' prüfen, dann 'Weiter'.")
         return StepResult(item)
+
+    def _expected_pages(self) -> int:
+        from pypdf import PdfReader
+        return len(PdfReader(str(self.bereich.file("basis"))).pages) + 1
 
     def _stop_or_skip(self, item: CsvItem, exc) -> StepResult:
         text = f"{exc} {getattr(exc, 'reason', '')}".lower()

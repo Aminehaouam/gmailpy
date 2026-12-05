@@ -362,11 +362,25 @@ For a folder with many application PDFs and many drafts already written:
   PDF with its result.
 * The automatic folder watching waits while a bulk run is active.
 
+### Bereiche (tab "Bereiche")
+
+Each Bereich (Pflegefachmann, Elektroniker, Gastronomie / Hotel, or your own
+with *+ New Bereich*) has its **own base file**: your complete application PDF
+**without** the Anschreiben, in the order you want – plus the signature, the
+letter text, the Anlagen and the page the Anschreiben goes on (default 1).
+The app keeps these files in its own folder (*Open folder*); you change them
+only with the buttons. *Preview PDF* shows a sample application.
+
+Your files are imported automatically on first start (and with *Find my
+files automatically*) from `Bewerbungs_App.html` or a
+`Bewerbungs_Bereiche*.zip` package on the Desktop, in `Desktop\bewsystem`,
+Downloads or Documents. Nothing personal is part of the program; the fonts
+(Carlito, SIL Open Font License) are included.
+
 ### Run from CSV (Pflegefachmann)
 
-In the **Bulk** tab choose **CSV list (Pflegefachmann)**, pick the CSV and
-`Desktop\bewsystem\Bewerbungs_App.html`, tick the priorities and click
-**▶ Start**. For each company the app builds the Anschreiben and the 6-page
+In the **Bulk** tab choose **Company list (CSV)**, the **Bereich** and the
+CSV, tick the priorities and click **▶ Start**. For each company the app builds the Anschreiben and the 6-page
 PDF (Anschreiben, Lebenslauf, Zeugnisse) like Bewerbungs_App.html (it reads the fonts, CV, certificates,
 signature and sent list embedded in that page), saves it in
 `Bewerbungen\sent_pdfs\` (the folder watcher never looks there), creates the
