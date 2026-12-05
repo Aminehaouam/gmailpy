@@ -3,7 +3,7 @@ pflege_csv.py - "Run from CSV": Pflegefachmann applications straight from a
 company list.
 
 For each company of the CSV: build the Anschreiben, build the application PDF
-(CV, Anschreiben, certificates - 6 pages), create the Gmail draft, attach the
+(Anschreiben, CV, certificates - 6 pages), create the Gmail draft, attach the
 PDF with the existing verified attach code and send it.
 
 * The letter text, page layout, fonts, CV, certificates (base.pdf) and the
@@ -295,8 +295,8 @@ class LetterTooLong(Exception):
 
 
 def build_pdf(company: Company, assets: dict[str, Any], today: date | None = None) -> bytes:
-    """CV, Anschreiben, certificates (base.pdf pages 3-6) - exactly like the
-    Pflege PDF of Bewerbungs_App.html."""
+    """Anschreiben, CV, certificates (base.pdf pages 3-6) - letter and layout
+    of the Pflege PDF of Bewerbungs_App.html, Anschreiben first."""
     from pypdf import PdfReader, PdfWriter
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
@@ -351,8 +351,8 @@ def build_pdf(company: Company, assets: dict[str, Any], today: date | None = Non
     page.save()
 
     writer = PdfWriter()
-    writer.add_page(PdfReader(io.BytesIO(assets["cv"])).pages[0])
-    writer.add_page(PdfReader(io.BytesIO(buffer.getvalue())).pages[0])
+    writer.add_page(PdfReader(io.BytesIO(buffer.getvalue())).pages[0])   # 1. Anschreiben
+    writer.add_page(PdfReader(io.BytesIO(assets["cv"])).pages[0])        # 2. Lebenslauf
     base = PdfReader(io.BytesIO(assets["base"]))
     for index in (3, 4, 5, 6):
         writer.add_page(base.pages[index])

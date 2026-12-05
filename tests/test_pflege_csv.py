@@ -86,6 +86,10 @@ def test_pdf_has_six_pages_and_mail_text(html, tmp_path):
     company = select_companies(rows())[0][0]
     data = build_pdf(company, assets)
     assert check_pdf(data) is None
+    from pypdf import PdfReader
+    pages = [page.extract_text() for page in PdfReader(io.BytesIO(data)).pages]
+    assert "Mit freundlichen" in pages[0]                                         # Anschreiben first
+    assert "Seite 0" in pages[1] and "Seite 3" in pages[2] and "Seite 6" in pages[5]   # CV, then certificates
     first = pdf_path(tmp_path, company)
     first.write_bytes(data)
     assert pdf_path(tmp_path, company).name.endswith("_2.pdf")                   # never overwritten

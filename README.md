@@ -367,7 +367,7 @@ For a folder with many application PDFs and many drafts already written:
 In the **Bulk** tab choose **CSV list (Pflegefachmann)**, pick the CSV and
 `Desktop\bewsystem\Bewerbungs_App.html`, tick the priorities and click
 **▶ Start**. For each company the app builds the Anschreiben and the 6-page
-PDF exactly like Bewerbungs_App.html (it reads the fonts, CV, certificates,
+PDF (Anschreiben, Lebenslauf, Zeugnisse) like Bewerbungs_App.html (it reads the fonts, CV, certificates,
 signature and sent list embedded in that page), saves it in
 `Bewerbungen\sent_pdfs\` (the folder watcher never looks there), creates the
 Gmail draft, attaches this exact PDF with the verified attach code and
