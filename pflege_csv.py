@@ -46,23 +46,28 @@ JOB_TITLE = "Pflegefachmann"
 SUBJECT = f"Bewerbung um einen Ausbildungsplatz zum {JOB_TITLE} (m/w/d)"
 SENDER = ["Amine Haouam", "Cité El Zouhour 1", "12017 Tébessa", "Algerien"]
 PARAGRAPHS = [
-    "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich um "
-    "einen Ausbildungsplatz zum Pflegefachmann. An der Pflege gefällt mir besonders, dass man jeden Tag direkt für "
-    "Menschen da ist und sie in ganz unterschiedlichen Lebenssituationen begleitet.",
-    "Zurzeit sammle ich praktische Erfahrung als ehrenamtlicher Helfer beim Algerischen Roten Halbmond, unter anderem "
-    "bei festen Einsätzen im Altenheim. Diese Tätigkeit läuft noch. Direkt nach ihrem Abschluss kann ich bei Ihnen "
-    "beginnen.",
-    "Meine Pläne in Deutschland: Ich möchte Teil Ihres Pflegeteams werden, meine Kolleginnen und Kollegen unterstützen "
-    "und Bewohnerinnen und Bewohner einfühlsam und verantwortungsvoll pflegen.",
-    "Um mich im Pflegealltag sicher verständigen zu können, werde ich in Deutschland einen C1-Deutschkurs an einer "
-    "Hochschule besuchen und dort besonders die medizinische und pflegerische Fachsprache vertiefen.",
-    "Außerdem möchte ich mich beruflich weiterentwickeln. Ich werde an Pflege-Fortbildungen und Workshops teilnehmen "
-    "und mich in Berufsverbänden wie dem Deutschen Berufsverband für Pflegeberufe (DBfK) engagieren.",
-    "Mein ÖSD-Zertifikat B2 habe ich bereits bestanden. Um Visum und Unterlagen kümmere ich mich selbst. Mit dem "
-    "beschleunigten Fachkräfteverfahren (§ 81a AufenthG), das Sie mit meiner Vollmacht beantragen können, erhalte "
-    "ich nach der Vorabzustimmung innerhalb weniger Wochen Termin und Visum.",
-    "Da ich zurzeit noch in Algerien lebe, würde ich mich sehr freuen, wenn ich mich Ihnen in einem Videogespräch "
-    "vorstellen darf.",
+    "mein Name ist Amine Haouam, ich bin 22 Jahre alt und komme aus Algerien. Hiermit bewerbe ich mich um einen "
+    "Ausbildungsplatz zum Pflegefachmann in Ihrer Einrichtung. Besonders interessiert mich an der Pflege, dass man "
+    "Menschen in unterschiedlichen Lebenssituationen begleitet, sie individuell unterstützt und gemeinsam im Team "
+    "für ihr Wohlbefinden sorgt.",
+    "Zurzeit engagiere ich mich ehrenamtlich beim Algerischen Roten Halbmond und unterstütze unter anderem "
+    "regelmäßig die Betreuung älterer Menschen in einem Altenheim. Dabei habe ich erste Erfahrungen im Umgang mit "
+    "älteren Menschen gesammelt und gelernt, wie wichtig Geduld, Aufmerksamkeit und ein respektvoller Umgang sind. "
+    "Besonders schätze ich den persönlichen Kontakt und die Möglichkeit, Menschen durch kleine Gesten und "
+    "Unterstützung im Alltag eine Hilfe zu sein. Diese Erfahrungen haben meinen Wunsch bestärkt, beruflich in der "
+    "Pflege zu arbeiten.",
+    "Ich möchte Teil Ihres Pflegeteams werden, meine Kolleginnen und Kollegen im Arbeitsalltag unterstützen und von "
+    "ihren Erfahrungen lernen. Dabei ist es mir wichtig, mich zuverlässig einzubringen und den Bewohnerinnen und "
+    "Bewohnern beziehungsweise Patientinnen und Patienten mit Respekt, Einfühlungsvermögen und "
+    "Verantwortungsbewusstsein zu begegnen.",
+    "Um mich im Pflegealltag sicher verständigen zu können, möchte ich in Deutschland einen C1-Deutschkurs an einer "
+    "Hochschule besuchen und insbesondere meine medizinischen und pflegerischen Sprachkenntnisse vertiefen. "
+    "Außerdem möchte ich mich beruflich weiterentwickeln, an Fortbildungen und Workshops teilnehmen und mich "
+    "langfristig auch in Berufsverbänden wie dem Deutschen Berufsverband für Pflegeberufe (DBfK) engagieren.",
+    "Mein ÖSD-Zertifikat B2 habe ich bereits bestanden. Um die Einreise und die erforderlichen Unterlagen kümmere "
+    "ich mich selbst.",
+    "Da ich derzeit noch in Algerien lebe, würde ich mich sehr freuen, wenn wir uns zunächst in einem Videogespräch "
+    "kennenlernen könnten.",
 ]
 ANLAGEN = "Lebenslauf, ÖSD-Zertifikat B2, Bachelorzeugnis, Abiturzeugnis mit Notenübersicht"
 MAX_PDF_BYTES = 20 * 1024 * 1024
