@@ -13,6 +13,7 @@ which keeps the workflow testable.
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import os
 import queue
@@ -31,7 +32,7 @@ from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
 from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
-from bereiche import BereichStore
+from bereiche import BereichStore, is_missing
 from pflege_csv import PRIORITIES, CsvRunner, curate, read_csv, write_curated_csv, write_workbook
 from attachment_manager import (
     AttachError,
@@ -635,6 +636,77 @@ class SettingsDialog(_ModalDialog):
 GmailFactory = Callable[..., GmailClient]
 
 
+class SpecialtyDialog(tk.Toplevel):
+    """Elektroniker: detected specialty per company, changeable before the
+    run.  Returns {e-mail: specialty ("" = neutral)} or None (cancelled)."""
+
+    NEUTRAL_LABEL = "neutral (Fachrichtung unklar)"
+
+    def __init__(self, parent: tk.Misc, companies: list, fonts: dict):
+        super().__init__(parent)
+        from bereiche import ELEKTRO_FACH
+        self.title("Elektroniker - Fachrichtung je Firma prüfen")
+        self.geometry("1100x620")
+        self.transient(parent)
+        self.result: dict[str, str] | None = None
+        self.values = {c.email: c.fach for c in companies}
+        self.companies = companies
+        ttk.Label(self, wraplength=1050, justify="left", text=(
+            "Jede Firma bekommt ein Anschreiben für ihre Fachrichtung (Betreff, Text und E-Mail). Erkannt wird sie "
+            "nur aus der Stellenanzeige; ist sie unklar oder sind es mehrere, wird das neutrale Anschreiben "
+            "(\"Elektroniker\") verwendet. Zeilen markieren (Strg/Shift für mehrere), Fachrichtung wählen, "
+            "\"Übernehmen\".")).pack(fill="x", padx=12, pady=(10, 6))
+        frame = ttk.Frame(self)
+        frame.pack(fill="both", expand=True, padx=12)
+        cols = (("prio", "Prio", 45), ("firma", "Firma", 300), ("anzeige", "Stellenanzeige", 380),
+                ("fach", "Fachrichtung (für das Anschreiben)", 300))
+        self.tree = ttk.Treeview(frame, columns=[c[0] for c in cols], show="headings", selectmode="extended")
+        for key, title, width in cols:
+            self.tree.heading(key, text=title, anchor="w")
+            self.tree.column(key, width=width, anchor="w")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+        for c in companies:
+            self.tree.insert("", "end", iid=c.email, values=(c.priority, c.name, c.reason.replace("Stellenanzeige: ", ""),
+                                                            self._label(c.fach)))
+        bar = ttk.Frame(self)
+        bar.pack(fill="x", padx=12, pady=10)
+        self.choice = tk.StringVar(value=self.NEUTRAL_LABEL)
+        ttk.Combobox(bar, textvariable=self.choice, state="readonly", width=40,
+                     values=[self.NEUTRAL_LABEL] + list(ELEKTRO_FACH)).pack(side="left")
+        ttk.Button(bar, text="Übernehmen (markierte Zeilen)", command=self.apply).pack(side="left", padx=(6, 0))
+        self.summary = ttk.Label(bar)
+        self.summary.pack(side="left", padx=(16, 0))
+        ttk.Button(bar, text="Abbrechen", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Weiter", style="Accent.TButton", command=self.accept).pack(side="right", padx=(0, 6))
+        self._update_summary()
+
+    def _label(self, fach: str) -> str:
+        return fach or self.NEUTRAL_LABEL
+
+    def _update_summary(self) -> None:
+        neutral = sum(1 for v in self.values.values() if not v)
+        self.summary.configure(text=f"{len(self.values)} Firmen, davon {neutral} neutral")
+
+    def apply(self) -> None:
+        fach = "" if self.choice.get() == self.NEUTRAL_LABEL else self.choice.get()
+        for email in self.tree.selection():
+            self.values[email] = fach
+            self.tree.set(email, "fach", self._label(fach))
+        self._update_summary()
+
+    def accept(self) -> None:
+        self.result = dict(self.values)
+        self.destroy()
+
+    def show(self) -> dict[str, str] | None:
+        self.grab_set()
+        self.wait_window()
+        return self.result
+
+
 def _modal(method: Callable[..., Any]) -> Callable[..., Any]:
     """Marks a method that opens a dialog, so the automatic check waits."""
     import functools
@@ -986,9 +1058,10 @@ class App(tk.Tk):
         if b is None:
             return
         status = b.status()
-        names = {"basis": "Base PDF", "unterschrift": "Signature", "text": "Anschreiben text"}
+        names = {"basis": "Base PDF", "unterschrift": "Signature", "text": "Anschreiben text",
+                 "update": "Elektroniker update"}
         self.bereich_status.configure(text=("READY" if b.ready else "NOT READY") + " - " + "   ".join(
-            f"{'✔' if v not in ('fehlt', 'nicht lesbar') else '✖'} {names[k]}: {v}" for k, v in status.items()))
+            f"{'✖' if is_missing(v) else '✔'} {names.get(k, k)}: {v}" for k, v in status.items()))
         for key, var in self.bereich_fields.items():
             var.set(getattr(b, key))
         self.bereich_position.set(b.letter_position)
@@ -1190,8 +1263,13 @@ class App(tk.Tk):
             if not priorities:
                 self.show_warning("Tick at least one priority (A-D).")
                 return
+            overrides = None
+            if bereich.specialty_mode == "elektro":
+                overrides = self._review_specialties(csv_path, bereich, priorities)
+                if overrides is None:
+                    return                          # cancelled: nothing is started
             runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, bereich, priorities,
-                               sent=self.bereiche.sent_list())
+                               sent=self.bereiche.sent_list(), fach_overrides=overrides)
         else:
             runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
         self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"
@@ -1720,6 +1798,41 @@ class App(tk.Tk):
     def ask_yes_no(self, message: str, title: str = APP_NAME, warning: bool = False) -> bool:
         icon = messagebox.WARNING if warning else messagebox.QUESTION
         return bool(messagebox.askyesno(title, message, parent=self, icon=icon))
+
+    def _review_specialties(self, csv_path: Path, bereich, priorities) -> dict[str, str] | None:
+        """Elektroniker: show the detected specialty of every company and let
+        the user change it before anything is built or sent.  Corrections are
+        kept in the Bereich folder (fachrichtungen.json, by e-mail address)."""
+        from pflege_csv import select_companies
+        saved_path = bereich.path / "fachrichtungen.json"
+        try:
+            saved = json.loads(saved_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), core_types=bereich.core_types,
+                                        exclude=bereich.exclude, exclude_ad_title=bereich.exclude_ad_title)
+        companies = [c for c in companies if c.priority in set(priorities)]
+        for c in companies:
+            c.detected = c.fach                     # type: ignore[attr-defined]
+            if c.email in saved:
+                c.fach = saved[c.email]
+        result = self.ask_specialties(companies)
+        if result is None:
+            return None
+        changes = {c.email: result[c.email] for c in companies if result.get(c.email, c.fach) != c.detected}
+        saved.update(changes)
+        for c in companies:                          # back to "as detected": forget the old correction
+            if c.email in saved and c.email not in changes:
+                saved.pop(c.email)
+        try:
+            saved_path.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+        return {c.email: result.get(c.email, c.fach) for c in companies}
+
+    @_modal
+    def ask_specialties(self, companies: list) -> dict[str, str] | None:
+        return SpecialtyDialog(self, companies, self.fonts).show()
 
     @_modal
     def ask_company(self, filename: str, explanation: str, initial: str) -> str | None:

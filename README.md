@@ -377,6 +377,26 @@ files automatically*) from `Bewerbungs_App.html` or a
 Downloads or Documents. Nothing personal is part of the program; the fonts
 (Carlito, SIL Open Font License) are included.
 
+### Elektroniker: Anschreiben per specialty
+
+For the Bereich **Elektroniker** every company gets an Anschreiben for its
+specialty: subject ("… zum Elektroniker für <Fachrichtung> (m/w/d) ab
+2027"), letter (P2 why this specialty, P4 the matching internship, P5 what to
+learn), e-mail subject and text. The specialty is read only from the job ad;
+if it is missing, unclear or several are named, the neutral letter
+("Elektroniker") is used – there is no default specialty, and no letter ever
+names another specialty. Before a run, a window lists every company with its
+detected specialty; select rows and change it, *Weiter* starts (corrections
+are remembered). The curated Excel shows the detected specialty too.
+Informationselektroniker ads stay excluded.
+
+PDF: Anschreiben, CV (`DATA.cvElektro`), then pages 4 and 6–11 of
+`DATA.base` of `Bewerbungs_App_neu.html` – 9 pages. On first start after the
+update the app replaces the old Elektroniker documents once from that file
+(Desktop\bewsystem, Desktop, Downloads, Documents), after backing up the old
+folder (`bereiche\elektroniker_backup_<date>`). Until this has worked,
+Elektroniker cannot be sent (tab Bereiche shows why).
+
 ### Run from CSV (Pflegefachmann)
 
 In the **Bulk** tab choose **Company list (CSV)**, the **Bereich** and the

@@ -186,7 +186,8 @@ DUPLICATE = "doppelt (gleiche Organisation - eine Bewerbung an die beste Adresse
 
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                      row_reasons: dict[int, str] | None = None, core_types: str | None = None,
-                     exclude: str | None = None) -> tuple[list[Company], dict[str, list[str]]]:
+                     exclude: str | None = None, exclude_ad_title: bool = False
+                     ) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
     ones by reason (row_reasons: original row position -> reason).
     core_types / exclude: the Bereich's rules (default: Pflege)."""
@@ -207,7 +208,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         if not name or not emails:
             skip("ohne E-Mail", row)
             continue
-        if never is not None and never.search(f"{row.get('type', '')} {name}"):
+        checked = f"{row.get('type', '')} {name}" + (f" {row.get('ad_title', '')}" if exclude_ad_title else "")
+        if never is not None and never.search(checked):
             skip("passt nicht zum Beruf", row)
             continue
         main = (row.get("email") or "").lower().strip()
@@ -247,6 +249,7 @@ class Curation:
     companies: list[Company]
     row_reasons: dict[int, str]
     gmail_checked: bool = False
+    show_fach: bool = False         # Elektroniker: detected specialty as a column
 
     def counts(self) -> dict[str, int]:
         result = {f"{p} - {PRIORITY_TEXT[p]}": sum(1 for c in self.companies if c.priority == p) for p in PRIORITIES}
@@ -266,7 +269,8 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
     for every chosen organisation - companies already written to outside the
     app come off the list."""
     row_reasons: dict[int, str] = {}
-    rules = {"core_types": bereich.core_types, "exclude": bereich.exclude} if bereich is not None else {}
+    rules = ({"core_types": bereich.core_types, "exclude": bereich.exclude,
+              "exclude_ad_title": bereich.exclude_ad_title} if bereich is not None else {})
     companies, _skipped = select_companies(rows, sent, row_reasons, **rules)
     checked = False
     if sent_check is not None:
@@ -284,7 +288,8 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
         else:
             checked = True
         companies = kept
-    return Curation(rows, companies, row_reasons, checked)
+    return Curation(rows, companies, row_reasons, checked,
+                    show_fach=bool(bereich is not None and bereich.specialty_mode == "elektro"))
 
 
 def write_workbook(curation: Curation, target: Path) -> None:
@@ -298,13 +303,15 @@ def write_workbook(curation: Curation, target: Path) -> None:
     book = Workbook()
     chosen = book.active
     chosen.title = "Auswahl"
+    fach_col = ["fachrichtung (erkannt)"] if curation.show_fach else []
     chosen.append(["prioritaet", "prioritaet_text", "grund", "gewaehlte_email", "anrede", "empfaengerzeile",
-                   "beginn"] + original)
+                   "beginn"] + fach_col + original)
     fills = {"A": "C6EFCE", "B": "DDEBF7", "C": "FFF2CC", "D": "F2F2F2"}
     for c in curation.companies:
         row = curation.rows[c.row_index] if 0 <= c.row_index < len(curation.rows) else {}
+        fach = [c.fach or "neutral (unklar)"] if curation.show_fach else []
         chosen.append([c.priority, PRIORITY_TEXT[c.priority], c.reason, c.email, c.anrede, c.line2, c.beginn]
-                      + [row.get(k, "") for k in original])
+                      + fach + [row.get(k, "") for k in original])
         for cell in chosen[chosen.max_row][:7]:
             cell.fill = PatternFill("solid", fgColor=fills[c.priority])
     left_out = book.create_sheet("Ausgelassen")
@@ -443,10 +450,11 @@ class CsvRunner:
 
     def __init__(self, gmail, db, settings: dict[str, Any], csv_path: Path, bereich: Any,
                  priorities: Iterable[str] = PRIORITIES, clock: Callable[[], float] = time.time,
-                 sent: Iterable[str] = ()):
+                 sent: Iterable[str] = (), fach_overrides: dict[str, str] | None = None):
         from attachment_manager import AttachmentManager
         self.gmail, self.db, self.settings, self.clock = gmail, db, settings, clock
         self.csv_path, self.bereich, self.sent = Path(csv_path), bereich, list(sent)
+        self.fach_overrides = dict(fach_overrides or {})      # e-mail -> specialty ("" = neutral)
         self.priorities = set(priorities)
         self.manager = AttachmentManager(gmail, db)
         self.items: list[CsvItem] = []
@@ -460,13 +468,18 @@ class CsvRunner:
     # the Bulk tab calls these two at the start
     def scan(self, folder: Path) -> int:
         if not self.bereich.ready:
-            missing = [k for k, v in self.bereich.status().items() if v in ("fehlt", "nicht lesbar")]
+            from bereiche import is_missing
+            missing = [k for k, v in self.bereich.status().items() if is_missing(v)]
             raise AssetError(f"Bereich '{self.bereich.name}' ist noch nicht eingerichtet (fehlt: {', '.join(missing)}) "
                              "- im Tab 'Bereiche' ergänzen.")
         self.out_dir = Path(folder) / "sent_pdfs" / self.bereich.file_word
         self.out_dir.mkdir(parents=True, exist_ok=True)
         companies, self.skipped_at_start = select_companies(
-            read_csv(self.csv_path), self.sent, core_types=self.bereich.core_types, exclude=self.bereich.exclude)
+            read_csv(self.csv_path), self.sent, core_types=self.bereich.core_types, exclude=self.bereich.exclude,
+            exclude_ad_title=self.bereich.exclude_ad_title)
+        for company in companies:
+            if company.email in self.fach_overrides:
+                company.fach = self.fach_overrides[company.email]
         self.items = [CsvItem(path=Path(c.name), company=c.name, recipient=c.email, data=c)
                       for c in companies if c.priority in self.priorities]
         self.position = 0
@@ -555,7 +568,7 @@ class CsvRunner:
         from file_scanner import PdfFile, sha256_of_file
         from gmail_client import GmailApiError, GmailAuthError, GmailError, GmailNetworkError
         company = item.data
-        from bereiche import BODY, LetterTooLong as TooLong, build_application, fill
+        from bereiche import BODY, LetterTooLong as TooLong, build_application, fill, letter_values
         assert company is not None and self.out_dir is not None
         # Never twice: this app's history, then Gmail "Sent" (whole organisation).
         if self.db.sent_to_address(company.email):
@@ -582,10 +595,9 @@ class CsvRunner:
         item.path = path
         st = path.stat()
         pdf = PdfFile(path=path, size=st.st_size, mtime=st.st_mtime, sha256=sha256_of_file(path))
-        values = {"titel": fill(self.bereich.titel, {"fach": company.fach, "ort": company.ort}),
-                  "beginn": company.beginn, "fach": company.fach, "ort": company.ort}
+        values = letter_values(self.bereich, company)
         subject = fill(self.bereich.mail_subject, values)
-        body = fill(BODY, {**values, "anrede": company.anrede, "firma": company.name})
+        body = fill(BODY, {**values, "anrede": company.anrede})
         item.draft_subject = subject
         if dry_run:
             item.state, item.detail = DRY, f"PDF erstellt ({path.name}); würde an {company.email} gesendet"

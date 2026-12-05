@@ -648,3 +648,53 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     assert (tmp_path / "rohliste_kuratiert.xlsx").exists()
     assert app.bulk_csv_var.get().endswith("rohliste_kuratiert.csv") and app.bulk_source_var.get() == "csv"
     assert "Klinikum Nord" not in (tmp_path / "rohliste_kuratiert.csv").read_text(encoding="utf-8-sig")
+
+
+def test_elektroniker_run_shows_specialties_first(make_app, backend, tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    import json
+    import test_elektroniker as te
+    import test_pflege_csv as t
+    app, script = make_app()
+    te._new_app(tmp_path)
+    assert app.bereiche.migrate_elektroniker([tmp_path])
+    csv_file = tmp_path / "elektro.csv"
+    csv_file.write_text(t.HEADER + "\nElektro A;Elektroinstallation;Str. 1, 70173 Stuttgart;;bewerbung@a.de;;yes;"
+                        "Ausbildung Elektroniker Betriebstechnik;https://x;;0;;\nElektro B;Elektroinstallation;"
+                        "Str. 2, 70173 Stuttgart;;bewerbung@b.de;;yes;Ausbildung Elektroniker (m/w/d);https://y;;0;;\n",
+                        encoding="utf-8-sig")
+    connect(app)                                              # dry-run stays ON: nothing is sent
+    app.bulk_delay_var.set(0)
+    app.bulk_source_var.set("csv")
+    app.bulk_csv_var.set(str(csv_file))
+    app.bulk_bereich_var.set("Elektroniker")
+    shown = []
+    monkeypatch.setattr(app, "ask_specialties", lambda companies: shown.append(
+        {c.email: c.fach for c in companies}) or None)
+    app.bulk_start_run()
+    assert shown == [{"bewerbung@a.de": "Betriebstechnik", "bewerbung@b.de": ""}]
+    assert app._bulk is None                                  # cancelled: nothing started
+    monkeypatch.setattr(app, "ask_specialties", lambda companies: {
+        "bewerbung@a.de": "Betriebstechnik", "bewerbung@b.de": "Automatisierungstechnik"})
+    app.bulk_start_run()
+    assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
+    saved = json.loads((app.bereiche.get("elektroniker").path / "fachrichtungen.json").read_text(encoding="utf-8"))
+    assert saved == {"bewerbung@b.de": "Automatisierungstechnik"}          # only the correction
+    assert backend.sent == [] and backend.created == []
+    states = {i.company: i.state for i in app._bulk.items}
+    assert states == {"Elektro A": "dry_run", "Elektro B": "dry_run"}
+
+
+def test_specialty_dialog_changes_selected_rows(make_app):
+    import gui
+    from pflege_csv import Company
+    app, _script = make_app()
+    companies = [Company(name="A", email="a@x.de", priority="A", fach="Betriebstechnik", reason="Stellenanzeige: x"),
+                 Company(name="B", email="b@x.de", priority="C", fach="", reason="Pflegeheim")]
+    dialog = gui.SpecialtyDialog(app, companies, app.fonts)
+    dialog.tree.selection_set(["b@x.de"])
+    dialog.choice.set("Geräte und Systeme")
+    dialog.apply()
+    assert dialog.tree.set("b@x.de", "fach") == "Geräte und Systeme"
+    dialog.accept()
+    assert dialog.result == {"a@x.de": "Betriebstechnik", "b@x.de": "Geräte und Systeme"}

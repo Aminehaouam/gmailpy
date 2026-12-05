@@ -48,6 +48,14 @@ BODY = ("{anrede}\n\ngerne möchte ich mich um einen Ausbildungsplatz zum {titel
         "vorzustellen.\n\nMit freundlichen Grüßen\nAmine Haouam")
 FILES = {"basis": "basis.pdf", "unterschrift": "unterschrift.png"}
 
+
+def is_missing(status_value: str) -> bool:
+    return status_value.startswith("fehlt") or status_value == "nicht lesbar"
+
+MIGRATION_MARK = ".elektroniker_v2_ok"
+MIGRATION_ERROR = ".elektroniker_v2_fehler.txt"
+NEW_APP = "Bewerbungs_App_neu.html"
+
 ELEKTRO_FACH = ["Energie- und Gebäudetechnik", "Betriebstechnik", "Automatisierungstechnik",
                 "Automatisierungs- und Systemtechnik", "Geräte und Systeme", "Maschinen und Antriebstechnik",
                 "Gebäudesystemintegration", "Gebäude- und Infrastruktursysteme", "Informations- und Systemtechnik"]
@@ -70,6 +78,9 @@ class Bereich:
     core_types: str = ""                       # regex: companies of this kind get priority C
     exclude: str = ""                          # regex: companies that never fit
     letter_position: int = 1                   # page of the Anschreiben in the PDF (1 = first)
+    specialty_mode: str = ""                   # "elektro": letter matches each company's specialty
+    exclude_ad_title: bool = False             # exclude rule also looks at the job ad title
+    version: int = 1
     folder: str = ""                           # set when loaded
 
     # -- files ------------------------------------------------------------
@@ -96,11 +107,18 @@ class Bereich:
             else:
                 result[kind] = "ok"
         result["text"] = f"{len(self.paragraphs)} Absätze" if self.paragraphs else "fehlt"
+        if self.specialty_mode == "elektro" or self.key == "elektroniker":
+            if not (self.path / MIGRATION_MARK).exists():
+                problem = (self.path / MIGRATION_ERROR)
+                result["update"] = "fehlt" + (f" ({problem.read_text(encoding='utf-8')[:120]})" if problem.exists()
+                                              else " (Bewerbungs_App_neu.html nicht gefunden)")
+            else:
+                result["update"] = "ok"
         return result
 
     @property
     def ready(self) -> bool:
-        return all(v not in ("fehlt", "nicht lesbar") for v in self.status().values())
+        return not any(is_missing(v) for v in self.status().values())
 
     def save(self) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
@@ -122,12 +140,7 @@ def default_bereiche() -> list[Bereich]:
     return [
         Bereich("pflege", "Pflegefachmann", "Pflegefachmann", "Pflegefachmann", paragraphs=list(PARAGRAPHS),
                 anlagen=list(ANLAGEN), core_types=CORE_TYPES.pattern, exclude=NOT_CARE.pattern),
-        Bereich("elektroniker", "Elektroniker", "Elektroniker", "Elektroniker für {fach}",
-                subject="Bewerbung um eine Ausbildung zum Elektroniker für {fach} (m/w/d) in {ort} ab {beginn}",
-                paragraphs=[], anlagen=[], date_prefix="Tébessa, ", shift=0, gap=12, subject_size=14,
-                core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
-                           r"stadtwerke|netz|industrie",
-                exclude=r"informationselektronik"),
+        elektroniker_v2(),
         Bereich("gastronomie", "Gastronomie / Hotel", "Gastronomie",
                 "Fachmann für Restaurants und Veranstaltungsgastronomie", paragraphs=[], anlagen=[],
                 core_types=r"hotel|restaurant|gasthof|gasthaus|landgasthof|catering|systemgastronomie|brauhaus|"
@@ -215,9 +228,10 @@ class BereichStore:
         base = assets["base"]
         base_count = len(PdfReader(io.BytesIO(base)).pages)
         cv_elektro = base64.b64decode(data["cvOhne"]) if data.get("cvOhne") else b""
-        plan = {"pflege": (joined(assets["cv"], pages(base, (3, 4, 5, 6))), 1),
-                "elektroniker": (joined(pages(base, [0]), *( [cv_elektro] if cv_elektro else []),
-                                        pages(base, range(3, base_count))), 2)}
+        # Elektroniker documents come only from the one-time update
+        # (migrate_elektroniker, Bewerbungs_App_neu.html) - never from here.
+        plan = {"pflege": (joined(assets["cv"], pages(base, (3, 4, 5, 6))), 1)}
+        del cv_elektro, base_count
         for key, (basis, position) in plan.items():
             bereich = self.get(key)
             if bereich is None:
@@ -229,18 +243,46 @@ class BereichStore:
                 if content and not bereich.file(kind).exists():
                     bereich.file(kind).write_bytes(content)
                     done.append(f"{bereich.name}: {kind}")
-            if key == "elektroniker" and not bereich.paragraphs and len(data.get("elektro", [])) >= 4:
-                e = data["elektro"]
-                bereich.paragraphs = [
-                    "bei Ihnen möchte ich den Beruf des Elektronikers von Grund auf praktisch lernen. Besonders "
-                    "interessiert mich die Fachrichtung {fach}. Ich möchte mein Wissen aus dem Studium im "
-                    "Arbeitsalltag anwenden und dabei von erfahrenen Kollegen lernen.",
-                    e[0], e[1], e[2].replace("{fach}", "{fach}"), e[3]]
-                bereich.save()
-                done.append("Elektroniker: Anschreiben-Text")
         sent = sorted(set(self.sent_list()) | {s.lower() for s in assets["sent"]})
         (self.root / "bereits_gesendet.txt").write_text("\n".join(sent) + "\n", encoding="utf-8")
         return done
+
+    def migrate_elektroniker(self, places: list[Path]) -> list[str]:
+        """One-time update of the Elektroniker Bereich to the specialty
+        letter: back up the old folder, then replace text, settings and
+        basis.pdf (CV = DATA.cvElektro, then base pages 4 and 6-11) and the
+        signature from Bewerbungs_App_neu.html.  Only bereiche\\elektroniker
+        is touched (never token or credential files).  Until it succeeded the
+        Bereich is not ready, so nothing is sent with old documents."""
+        from datetime import datetime as _dt
+        folder = self.root / "elektroniker"
+        source = next((pl / NEW_APP for pl in places if (pl / NEW_APP).is_file()), None)
+        if source is None:
+            return []
+        try:
+            data = _read_data(source)
+            for key in ("cvElektro", "base", "sig"):
+                if not data.get(key):
+                    raise ValueError(f"{NEW_APP}: DATA.{key} fehlt")
+            basis = _pdf_join(base64.b64decode(data["cvElektro"]),
+                              _pdf_pages(base64.b64decode(data["base"]), (3, 5, 6, 7, 8, 9, 10), need=11))
+            if folder.exists():
+                backup = self.root / f"elektroniker_backup_{_dt.now():%Y%m%d_%H%M%S}"
+                shutil.copytree(folder, backup)
+            folder.mkdir(parents=True, exist_ok=True)
+            fresh = elektroniker_v2(str(folder))
+            (folder / FILES["basis"]).write_bytes(basis)
+            (folder / FILES["unterschrift"]).write_bytes(base64.b64decode(data["sig"]))
+            fresh.save()
+            (folder / MIGRATION_ERROR).unlink(missing_ok=True)
+            (folder / MIGRATION_MARK).write_text(f"{source}\n", encoding="utf-8")
+            log.info("Elektroniker Bereich updated from %s", source)
+            return ["Elektroniker: neues Anschreiben, Lebenslauf und Unterlagen übernommen"]
+        except Exception as exc:
+            log.warning("Elektroniker update failed: %s", exc)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / MIGRATION_ERROR).write_text(f"Update fehlgeschlagen: {exc}", encoding="utf-8")
+            return []
 
     def import_zip(self, zip_path: Path) -> list[str]:
         """A "Bewerbungs_Bereiche*.zip" package: bereiche/<key>/basis.pdf,
@@ -262,6 +304,8 @@ class BereichStore:
                     continue
                 if len(parts) != 3 or parts[0] != "bereiche" or parts[2] not in allowed or parts[1] not in fresh:
                     continue
+                if parts[1] == "elektroniker":       # only from the one-time update
+                    continue
                 if not re.fullmatch(r"[a-z0-9_]+", parts[1]):
                     continue
                 target = self.root / parts[1] / parts[2]
@@ -276,12 +320,16 @@ class BereichStore:
         home = Path.home()
         places = places or [home / "Desktop" / "bewsystem", home / "Desktop", home / "Downloads",
                             home / "Documents", home / "OneDrive" / "Desktop", home / "OneDrive" / "Desktop" / "bewsystem"]
-        if all(b.ready for b in self.all() if b.key in ("pflege", "elektroniker")):
-            return []
         done: list[str] = []
+        elektro = self.get("elektroniker")
+        if elektro is not None and not (elektro.path / MIGRATION_MARK).exists():
+            done += self.migrate_elektroniker(places)
+        if all(b.ready for b in self.all() if b.key in ("pflege", "elektroniker")):
+            return done
         for place in places:
             try:
-                candidates = sorted(place.glob("Bewerbungs_Bereiche*.zip")) + sorted(place.glob("Bewerbungs_App*.html"))
+                candidates = sorted(place.glob("Bewerbungs_Bereiche*.zip")) + sorted(
+                    p for p in place.glob("Bewerbungs_App*.html") if p.name != NEW_APP)
             except OSError:
                 continue
             for candidate in candidates:
@@ -296,6 +344,35 @@ class BereichStore:
 # --------------------------------------------------------------------------
 # The application PDF of a Bereich
 # --------------------------------------------------------------------------
+
+def _read_data(html_path: Path) -> dict[str, Any]:
+    text = Path(html_path).read_text(encoding="utf-8")
+    start = text.index("{", text.index("const DATA="))
+    return json.loads(text[start:text.index("};", start) + 1])
+
+
+def _pdf_pages(pdf: bytes, indices, need: int = 0) -> bytes:
+    from pypdf import PdfReader, PdfWriter
+    reader, writer = PdfReader(io.BytesIO(pdf)), PdfWriter()
+    if need and len(reader.pages) < need:
+        raise ValueError(f"Basis-PDF hat {len(reader.pages)} statt mindestens {need} Seiten")
+    for i in indices:
+        writer.add_page(reader.pages[i])
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def _pdf_join(*parts: bytes) -> bytes:
+    from pypdf import PdfReader, PdfWriter
+    writer = PdfWriter()
+    for part in parts:
+        for page in PdfReader(io.BytesIO(part)).pages:
+            writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
 
 class LetterTooLong(Exception):
     pass
@@ -333,6 +410,18 @@ def fill(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
+def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
+    """Placeholders for letter, subject and e-mail of one company."""
+    values = {"firma": company.name, "beginn": company.beginn,
+              "ort": getattr(company, "ort", "") or company.city.split(" ", 1)[-1]}
+    if bereich.specialty_mode == "elektro":
+        values.update(elektro_values(getattr(company, "fach", "") or NEUTRAL))
+    else:
+        values["fach"] = getattr(company, "fach", "") or ""
+        values["titel"] = fill(bereich.titel, values)
+    return values
+
+
 def build_application(bereich: Bereich, company: Any, today: date | None = None) -> bytes:
     """The Bereich's base file with the Anschreiben inserted at its position
     (letter layout of Bewerbungs_App.html).  Raises LetterTooLong if the
@@ -342,9 +431,7 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfgen import canvas
     regular, bold = _fonts()
-    values = {"fach": getattr(company, "fach", "") or ELEKTRO_FACH[0], "firma": company.name,
-              "ort": getattr(company, "ort", "") or company.city.split(" ", 1)[-1], "beginn": company.beginn}
-    values["titel"] = fill(bereich.titel, values)
+    values = letter_values(bereich, company)
     width, height, left, right, shift = 595.3, 841.9, 85.08, 510.3, bereich.shift
     buffer = io.BytesIO()
     page = canvas.Canvas(buffer, pagesize=(width, height))
@@ -362,7 +449,10 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
         raise LetterTooLong("Empfängerblock zu lang")
     for i, text in enumerate(recipient):
         line(left, 137.15 + 13.44 * i, text)
-    line(0, 190.9, bereich.date_prefix + (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
+    date_top = 190.9
+    if bereich.specialty_mode == "elektro" and len(recipient) > 4:
+        date_top += 13.44                    # long name: date below the address block, not beside it
+    line(0, date_top, bereich.date_prefix + (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
     y = 238.77
     for text in _wrap(fill(bereich.subject, values).strip(), bold, bereich.subject_size, right - left):
         line(left, y + 2.25, text, bold, bereich.subject_size)
@@ -371,7 +461,7 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     line(left, top, company.anrede)
     y = top + 22
     for paragraph in bereich.paragraphs:
-        for text in _wrap(fill(paragraph, values), regular, 11, right - left + 0.5):
+        for text in _wrap(" ".join(fill(paragraph, values).split()), regular, 11, right - left + 0.5):
             line(left, y, text)
             y += 12
         y += bereich.gap
@@ -404,12 +494,120 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     return out.getvalue()
 
 
+# --------------------------------------------------------------------------
+# Elektroniker: specialty groups and their sentences
+# --------------------------------------------------------------------------
+
+NEUTRAL = ""          # specialty unclear -> neutral letter, titel "Elektroniker"
+
+ELEKTRO_GROUPS: dict[str, dict[str, Any]] = {
+    "GEB": {"faecher": ["Energie- und Gebäudetechnik", "Gebäudesystemintegration", "Gebäude- und Infrastruktursysteme"],
+            "reiz": "Mich reizt, dass man Gebäude mit Strom, Licht und moderner Technik ausstattet und das Ergebnis "
+                    "direkt beim Kunden sieht.",
+            "praktikum": "Am Ausbildungszentrum Oumeddour Abd Elhak habe ich erste Einblicke in die Gebäudetechnik "
+                         "erhalten.",
+            "ziel": "Installationen sauber zu planen, auszuführen und zu prüfen"},
+    "BT": {"faecher": ["Betriebstechnik"],
+           "reiz": "Mich reizt, elektrische Anlagen in Betrieben am Laufen zu halten, damit die Produktion nicht "
+                   "stillsteht.",
+           "praktikum": "Bei SONELGAZ habe ich erlebt, wie wichtig der Schutz elektrischer Anlagen und Netze ist.",
+           "ziel": "Anlagen zu warten, Störungen systematisch einzugrenzen und sicher zu beheben"},
+    "AUTO": {"faecher": ["Automatisierungstechnik", "Automatisierungs- und Systemtechnik"],
+             "reiz": "Mich reizt, dass Steuerungen und Sensoren Abläufe selbstständig regeln.",
+             "praktikum": "Bei COSIDER habe ich industrielle Anlagen kennengelernt, in denen Steuerungstechnik eine "
+                          "wichtige Rolle spielt.",
+             "ziel": "Steuerungen aufzubauen, zu programmieren und in Betrieb zu nehmen"},
+    "MA": {"faecher": ["Maschinen und Antriebstechnik"],
+           "reiz": "Mich reizt zu verstehen, wie aus elektrischer Energie Bewegung wird.",
+           "praktikum": "Bei COSIDER habe ich gesehen, wie wichtig zuverlässige Maschinen für die Fertigung sind.",
+           "ziel": "Motoren und Antriebe zu montieren, zu prüfen und instand zu setzen"},
+    "GER": {"faecher": ["Geräte und Systeme", "Informations- und Systemtechnik"],
+            "reiz": "Mich reizt die genaue Arbeit an Baugruppen und Geräten, bei der jedes Detail zählt.",
+            "praktikum": "",
+            "ziel": "Geräte zu fertigen, zu prüfen und Fehler in Schaltungen zu finden"},
+    "NEUTRAL": {"faecher": [],
+                "reiz": "Mich reizt die praktische Arbeit an elektrischen Anlagen und Systemen.",
+                "praktikum": "",
+                "ziel": "elektrische Anlagen zu installieren, zu prüfen und Fehler zu beheben"},
+}
+
+# Most specific patterns first; a match is removed before the next pattern
+# is tried ("Automatisierungs- und Systemtechnik" must not also count as
+# "Automatisierungstechnik").
+_FACH_PATTERNS = [
+    ("Automatisierungs- und Systemtechnik", r"automatisierungs\W*(?:und|&)\W*systemtechnik"),
+    ("Informations- und Systemtechnik", r"informations\W*(?:und|&)\W*systemtechnik"),
+    ("Gebäude- und Infrastruktursysteme", r"geb(?:ä|ae)ude\W*(?:und|&)\W*infrastruktursysteme|infrastruktursysteme"),
+    ("Gebäudesystemintegration", r"geb(?:ä|ae)udesystemintegration"),
+    ("Energie- und Gebäudetechnik", r"energie\W*(?:und|&)\W*geb(?:ä|ae)udetechnik|geb(?:ä|ae)udetechnik"),
+    ("Maschinen und Antriebstechnik", r"maschinen\W*(?:und|&)\W*antriebstechnik|antriebstechnik"),
+    ("Geräte und Systeme", r"ger(?:ä|ae)te\W*(?:und|&)\W*systeme"),
+    ("Automatisierungstechnik", r"automatisierungstechnik"),
+    ("Betriebstechnik", r"betriebstechnik"),
+]
+
+
+def detect_fach(*texts: str) -> str:
+    """The one Elektroniker specialty named in the texts, or NEUTRAL ("")
+    when none or several different ones are named.  Never guesses."""
+    text = " ".join(t or "" for t in texts).lower()
+    found: set[str] = set()
+    for fach, pattern in _FACH_PATTERNS:
+        if re.search(pattern, text):
+            found.add(fach)
+            text = re.sub(pattern, " ", text)
+    return found.pop() if len(found) == 1 else NEUTRAL
+
+
 def fach_of(row: dict[str, str]) -> str:
-    """Elektroniker specialty from the job ad title (as Bewerbungs_App.html)."""
-    t = (row.get("ad_title") or "").lower()
-    for needle, fach in (("betriebstechnik", 1), ("automatisierungs- und system", 3), ("automatisierung", 2),
-                         ("geräte und system", 4), ("antriebstechnik", 5), ("gebäudesystemintegration", 6),
-                         ("infrastruktur", 7), ("informations- und system", 8)):
-        if needle in t:
-            return ELEKTRO_FACH[fach]
-    return ELEKTRO_FACH[0]
+    """Specialty of a company row: job ad title and specialty columns."""
+    return detect_fach(row.get("ad_title", ""), row.get("fachrichtung", ""), row.get("specialty", ""))
+
+
+def group_of(fach: str) -> str:
+    return next((g for g, data in ELEKTRO_GROUPS.items() if fach in data["faecher"]), "NEUTRAL")
+
+
+def elektro_values(fach: str) -> dict[str, str]:
+    """titel / reiz / praktikum / ziel for a specialty (NEUTRAL if unknown)."""
+    if fach not in ELEKTRO_FACH:
+        fach = NEUTRAL
+    data = ELEKTRO_GROUPS[group_of(fach)]
+    return {"titel": f"Elektroniker für {fach}" if fach else "Elektroniker", "reiz": data["reiz"],
+            "praktikum": data["praktikum"], "ziel": data["ziel"], "fach": fach}
+
+
+ELEKTRO_PARAGRAPHS = [
+    "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich um "
+    "einen Ausbildungsplatz zum {titel}.",
+    "{reiz} Diesen Beruf möchte ich bei Ihnen von Grund auf praktisch erlernen.",
+    "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich selbst "
+    "Schaltungen aufbaute, wollte ich genau verstehen, wie sie funktionieren, und habe gemerkt, dass schon kleine "
+    "Details entscheidend sind.",
+    "{praktikum} In meinen Praktika wurde mir klar, dass dieser Beruf der richtige für mich ist. Besonders gern habe "
+    "ich nachvollzogen, wie Fehler gefunden und behoben werden. Dass mein Einsatz und meine Disziplin dabei "
+    "anerkannt wurden, hat mich zusätzlich bestärkt, und die Zusammenarbeit im Team hat mir viel Freude gemacht.",
+    "Deshalb möchte ich in der Ausbildung lernen, {ziel}. Diese Neugier möchte ich als {titel} weiterentwickeln und "
+    "mich langfristig in Ihrem Betrieb engagieren.",
+    "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
+    "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Außerdem möchte ich an "
+    "Fortbildungen und Workshops im Elektrobereich teilnehmen und als verlässlicher Teil Ihres Teams meine "
+    "Kolleginnen und Kollegen unterstützen.",
+    "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
+    "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
+]
+ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
+ELEKTRO_VERSION = 2
+
+
+def elektroniker_v2(folder: str = "") -> "Bereich":
+    """The Elektroniker Bereich: specialty-matched letter (version 2)."""
+    return Bereich("elektroniker", "Elektroniker", "Elektroniker", "Elektroniker",
+                   subject="Bewerbung um eine Ausbildung zum {titel} (m/w/d) ab {beginn}",
+                   mail_subject="Bewerbung um einen Ausbildungsplatz zum {titel} (m/w/d)",
+                   paragraphs=list(ELEKTRO_PARAGRAPHS), anlagen=list(ELEKTRO_ANLAGEN), date_prefix="",
+                   shift=36, gap=9, subject_size=12.5,
+                   core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
+                              r"stadtwerke|netz|industrie",
+                   exclude=r"informationselektronik", letter_position=1, specialty_mode="elektro",
+                   exclude_ad_title=True, version=ELEKTRO_VERSION, folder=folder)

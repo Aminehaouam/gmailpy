@@ -165,7 +165,7 @@ def test_automatic_import_from_html_and_zip(html, tmp_path):
     done = store.auto_import([tmp_path / "nowhere", html.parent])
     pflege, elektro = store.get("pflege"), store.get("elektroniker")
     assert pflege.ready and pflege.status()["basis"] == "5 Seiten" and pflege.letter_position == 1
-    assert elektro.file("basis").exists() and elektro.letter_position == 2
+    assert not elektro.file("basis").exists() and not elektro.ready    # only from the one-time update
     assert "bewerbung@schon-beworben.de" in store.sent_list() and done
     package = tmp_path / "pkg" / "Bewerbungs_Bereiche_Amine.zip"
     package.parent.mkdir()
