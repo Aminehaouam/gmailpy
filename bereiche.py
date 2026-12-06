@@ -52,9 +52,12 @@ FILES = {"basis": "basis.pdf", "unterschrift": "unterschrift.png"}
 def is_missing(status_value: str) -> bool:
     return status_value.startswith("fehlt") or status_value == "nicht lesbar"
 
-MIGRATION_MARK = ".elektroniker_v2_ok"
-MIGRATION_ERROR = ".elektroniker_v2_fehler.txt"
+MIGRATION_MARK = ".elektroniker_v3_ok"
+MIGRATION_ERROR = ".elektroniker_v3_fehler.txt"
+PREVIOUS_MARK = ".elektroniker_v2_ok"     # 1.8: documents already from Bewerbungs_App_neu.html
 NEW_APP = "Bewerbungs_App_neu.html"
+CV_FILE = "Lebenslauf_Elektroniker_NEU.pdf"   # the Elektroniker CV; wins over DATA.cvElektro
+CV_NOTE = ".lebenslauf_hinweis.txt"
 
 ELEKTRO_FACH = ["Energie- und Gebäudetechnik", "Betriebstechnik", "Automatisierungstechnik",
                 "Automatisierungs- und Systemtechnik", "Geräte und Systeme", "Maschinen und Antriebstechnik",
@@ -81,6 +84,7 @@ class Bereich:
     specialty_mode: str = ""                   # "elektro": letter matches each company's specialty
     exclude_ad_title: bool = False             # exclude rule also looks at the job ad title
     version: int = 1
+    anlagen_inline: bool = False               # Anlagen in one line (Elektroniker) instead of a list
     folder: str = ""                           # set when loaded
 
     # -- files ------------------------------------------------------------
@@ -114,6 +118,9 @@ class Bereich:
                                               else " (Bewerbungs_App_neu.html nicht gefunden)")
             else:
                 result["update"] = "ok"
+            note = self.path / CV_NOTE
+            if note.exists():
+                result["lebenslauf"] = note.read_text(encoding="utf-8")[:300]
         return result
 
     @property
@@ -140,7 +147,7 @@ def default_bereiche() -> list[Bereich]:
     return [
         Bereich("pflege", "Pflegefachmann", "Pflegefachmann", "Pflegefachmann", paragraphs=list(PARAGRAPHS),
                 anlagen=list(ANLAGEN), core_types=CORE_TYPES.pattern, exclude=NOT_CARE.pattern),
-        elektroniker_v2(),
+        elektroniker_v3(),
         Bereich("gastronomie", "Gastronomie / Hotel", "Gastronomie",
                 "Fachmann für Restaurants und Veranstaltungsgastronomie", paragraphs=[], anlagen=[],
                 core_types=r"hotel|restaurant|gasthof|gasthaus|landgasthof|catering|systemgastronomie|brauhaus|"
@@ -248,36 +255,75 @@ class BereichStore:
         return done
 
     def migrate_elektroniker(self, places: list[Path]) -> list[str]:
-        """One-time update of the Elektroniker Bereich to the specialty
-        letter: back up the old folder, then replace text, settings and
-        basis.pdf (CV = DATA.cvElektro, then base pages 4 and 6-11) and the
-        signature from Bewerbungs_App_neu.html.  Only bereiche\\elektroniker
-        is touched (never token or credential files).  Until it succeeded the
-        Bereich is not ready, so nothing is sent with old documents."""
+        """One-time update of the Elektroniker Bereich to the approved
+        specialty letter.  Always backs up bereiche\\elektroniker first, then
+
+        * after the 1.8 update (documents already from the new app): replaces
+          text and settings, keeps basis.pdf and the signature;
+        * otherwise: replaces text, settings, basis.pdf (CV = DATA.cvElektro,
+          then base pages 4 and 6-11) and the signature from
+          Bewerbungs_App_neu.html.
+
+        Only this folder is touched (never token or credential files).  Until
+        it succeeded the Bereich is not ready, so nothing is sent with old
+        documents or old text."""
         from datetime import datetime as _dt
         folder = self.root / "elektroniker"
+        documents_current = (folder / PREVIOUS_MARK).exists() and (folder / FILES["basis"]).exists() \
+            and (folder / FILES["unterschrift"]).exists()
         source = next((pl / NEW_APP for pl in places if (pl / NEW_APP).is_file()), None)
-        if source is None:
+        cv_file = next((pl / CV_FILE for pl in places if (pl / CV_FILE).is_file()), None)
+        if source is None and not documents_current:
             return []
         try:
-            data = _read_data(source)
-            for key in ("cvElektro", "base", "sig"):
-                if not data.get(key):
-                    raise ValueError(f"{NEW_APP}: DATA.{key} fehlt")
-            basis = _pdf_join(base64.b64decode(data["cvElektro"]),
-                              _pdf_pages(base64.b64decode(data["base"]), (3, 5, 6, 7, 8, 9, 10), need=11))
+            basis = signature = None
+            notes: list[str] = []
+            data = _read_data(source) if source is not None else {}
+            cv_data = base64.b64decode(data["cvElektro"]) if data.get("cvElektro") else None
+            cv = cv_file.read_bytes() if cv_file is not None else cv_data
+            if cv_file is not None:
+                notes.append(f"Lebenslauf aus {cv_file} verwendet.")
+                if cv_data is not None:
+                    difference = _pdf_difference(cv, cv_data)
+                    if difference:
+                        notes.append(f"ACHTUNG: {CV_FILE} und DATA.cvElektro unterscheiden sich ({difference}) - "
+                                     "die Datei wird verwendet.")
+                pages = _page_count(cv)
+                if pages != 1:
+                    notes.append(f"Hinweis: {CV_FILE} hat {pages} Seiten (erwartet 1).")
+            if source is not None and not documents_current:
+                for key in ("base", "sig"):
+                    if not data.get(key):
+                        raise ValueError(f"{NEW_APP}: DATA.{key} fehlt")
+                if cv is None:
+                    raise ValueError(f"{NEW_APP}: DATA.cvElektro fehlt und {CV_FILE} nicht gefunden")
+                basis = _pdf_join(cv, _pdf_pages(base64.b64decode(data["base"]), (3, 5, 6, 7, 8, 9, 10), need=11))
+                signature = base64.b64decode(data["sig"])
+            elif cv_file is not None:
+                # Documents from the 1.8 update: swap only the CV page(s) for the file.
+                from pypdf import PdfReader
+                old_cv = _pdf_pages((folder / FILES["basis"]).read_bytes(), [0])
+                difference = _pdf_difference(cv, old_cv)
+                if difference:
+                    notes.append(f"Bisheriger Lebenslauf (aus DATA.cvElektro) ersetzt: {difference}.")
+                rest = list(range(1, len(PdfReader(str(folder / FILES["basis"])).pages)))
+                basis = _pdf_join(cv, _pdf_pages((folder / FILES["basis"]).read_bytes(), rest))
             if folder.exists():
-                backup = self.root / f"elektroniker_backup_{_dt.now():%Y%m%d_%H%M%S}"
-                shutil.copytree(folder, backup)
+                shutil.copytree(folder, self.root / f"elektroniker_backup_{_dt.now():%Y%m%d_%H%M%S_%f}")
             folder.mkdir(parents=True, exist_ok=True)
-            fresh = elektroniker_v2(str(folder))
-            (folder / FILES["basis"]).write_bytes(basis)
-            (folder / FILES["unterschrift"]).write_bytes(base64.b64decode(data["sig"]))
-            fresh.save()
+            if basis is not None:
+                (folder / FILES["basis"]).write_bytes(basis)
+            if signature is not None:
+                (folder / FILES["unterschrift"]).write_bytes(signature)
+            elektroniker_v3(str(folder)).save()
+            if notes:
+                (folder / CV_NOTE).write_text(" ".join(notes), encoding="utf-8")
+                log.info("Elektroniker: %s", " ".join(notes))
             (folder / MIGRATION_ERROR).unlink(missing_ok=True)
-            (folder / MIGRATION_MARK).write_text(f"{source}\n", encoding="utf-8")
-            log.info("Elektroniker Bereich updated from %s", source)
-            return ["Elektroniker: neues Anschreiben, Lebenslauf und Unterlagen übernommen"]
+            (folder / MIGRATION_MARK).write_text(f"{source or 'Text-Update (Unterlagen von 1.8)'}\n", encoding="utf-8")
+            log.info("Elektroniker Bereich updated (%s)", source or "text only")
+            return (["Elektroniker: neues Anschreiben" + ("" if basis is None else ", Lebenslauf und Unterlagen")
+                     + " übernommen"] + notes)
         except Exception as exc:
             log.warning("Elektroniker update failed: %s", exc)
             folder.mkdir(parents=True, exist_ok=True)
@@ -361,6 +407,26 @@ def _pdf_pages(pdf: bytes, indices, need: int = 0) -> bytes:
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def _page_count(pdf: bytes) -> int:
+    from pypdf import PdfReader
+    return len(PdfReader(io.BytesIO(pdf)).pages)
+
+
+def _pdf_difference(a: bytes, b: bytes) -> str:
+    """'' if both PDFs have the same pages and text, else what differs."""
+    from pypdf import PdfReader
+    if a == b:
+        return ""
+    ra, rb = PdfReader(io.BytesIO(a)), PdfReader(io.BytesIO(b))
+    if len(ra.pages) != len(rb.pages):
+        return f"{len(ra.pages)} statt {len(rb.pages)} Seiten"
+    for i, (pa, pb) in enumerate(zip(ra.pages, rb.pages), 1):
+        ta, tb = " ".join((pa.extract_text() or "").split()), " ".join((pb.extract_text() or "").split())
+        if ta != tb:
+            return f"Text auf Seite {i} ist anders"
+    return ""
 
 
 def _pdf_join(*parts: bytes) -> bytes:
@@ -474,9 +540,11 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     if bereich.anlagen:
         end += 10
         line(left, end, "Anlagen", bold)
-        for item in bereich.anlagen:
+        items = (_wrap(", ".join(bereich.anlagen), regular, 11, right - left) if bereich.anlagen_inline
+                 else [f"– {item}" for item in bereich.anlagen])
+        for item in items:
             end += 13
-            line(left, end, f"– {item}")
+            line(left, end, item)
         end += 12
     if end - shift > height - 30:
         raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
@@ -502,34 +570,37 @@ NEUTRAL = ""          # specialty unclear -> neutral letter, titel "Elektroniker
 
 ELEKTRO_GROUPS: dict[str, dict[str, Any]] = {
     "GEB": {"faecher": ["Energie- und Gebäudetechnik", "Gebäudesystemintegration", "Gebäude- und Infrastruktursysteme"],
-            "reiz": "Mich reizt, dass man Gebäude mit Strom, Licht und moderner Technik ausstattet und das Ergebnis "
-                    "direkt beim Kunden sieht.",
-            "praktikum": "Am Ausbildungszentrum Oumeddour Abd Elhak habe ich erste Einblicke in die Gebäudetechnik "
-                         "erhalten.",
-            "ziel": "Installationen sauber zu planen, auszuführen und zu prüfen"},
+            "dass_sie": "elektrische Installationen in Gebäuden planen und ausführen",
+            "moeglichkeit": "praktische Einblicke in die Gebäudetechnik zu gewinnen",
+            "tun": "Installationen in Gebäuden auszuführen und zu prüfen",
+            "warum": "warum ein Fehler entsteht"},
     "BT": {"faecher": ["Betriebstechnik"],
-           "reiz": "Mich reizt, elektrische Anlagen in Betrieben am Laufen zu halten, damit die Produktion nicht "
-                   "stillsteht.",
-           "praktikum": "Bei SONELGAZ habe ich erlebt, wie wichtig der Schutz elektrischer Anlagen und Netze ist.",
-           "ziel": "Anlagen zu warten, Störungen systematisch einzugrenzen und sicher zu beheben"},
+           "dass_sie": "elektrische Anlagen in Betrieben betreuen und instand halten",
+           "moeglichkeit": "zu lernen, wie Anlagen zuverlässig laufen und Störungen behoben werden",
+           "tun": "elektrische Anlagen in Betrieben zu warten und instand zu setzen",
+           "warum": "warum eine Störung entsteht"},
     "AUTO": {"faecher": ["Automatisierungstechnik", "Automatisierungs- und Systemtechnik"],
-             "reiz": "Mich reizt, dass Steuerungen und Sensoren Abläufe selbstständig regeln.",
-             "praktikum": "Bei COSIDER habe ich industrielle Anlagen kennengelernt, in denen Steuerungstechnik eine "
-                          "wichtige Rolle spielt.",
-             "ziel": "Steuerungen aufzubauen, zu programmieren und in Betrieb zu nehmen"},
+             "dass_sie": "Steuerungen und automatisierte Abläufe aufbauen und in Betrieb nehmen",
+             "moeglichkeit": "praktische Einblicke in die Steuerungs- und Automatisierungstechnik zu gewinnen",
+             "tun": "Steuerungen aufzubauen und in Betrieb zu nehmen",
+             "warum": "warum ein Ablauf nicht wie geplant funktioniert"},
     "MA": {"faecher": ["Maschinen und Antriebstechnik"],
-           "reiz": "Mich reizt zu verstehen, wie aus elektrischer Energie Bewegung wird.",
-           "praktikum": "Bei COSIDER habe ich gesehen, wie wichtig zuverlässige Maschinen für die Fertigung sind.",
-           "ziel": "Motoren und Antriebe zu montieren, zu prüfen und instand zu setzen"},
+           "dass_sie": "Motoren und Antriebe montieren, prüfen und instand setzen",
+           "moeglichkeit": "praktische Einblicke in die Antriebstechnik zu gewinnen",
+           "tun": "Motoren und Antriebe zu montieren und zu prüfen",
+           "warum": "warum eine Maschine ausfällt"},
     "GER": {"faecher": ["Geräte und Systeme", "Informations- und Systemtechnik"],
-            "reiz": "Mich reizt die genaue Arbeit an Baugruppen und Geräten, bei der jedes Detail zählt.",
-            "praktikum": "",
-            "ziel": "Geräte zu fertigen, zu prüfen und Fehler in Schaltungen zu finden"},
+            "dass_sie": "Geräte und Baugruppen fertigen und prüfen",
+            "moeglichkeit": "zu lernen, wie elektronische Geräte aufgebaut und geprüft werden",
+            "tun": "Geräte und Baugruppen zu fertigen und zu prüfen",
+            "warum": "warum in einer Schaltung ein Fehler auftritt"},
     "NEUTRAL": {"faecher": [],
-                "reiz": "Mich reizt die praktische Arbeit an elektrischen Anlagen und Systemen.",
-                "praktikum": "",
-                "ziel": "elektrische Anlagen zu installieren, zu prüfen und Fehler zu beheben"},
+                "dass_sie": "elektrische Anlagen und Systeme praktisch umsetzen",
+                "moeglichkeit": "praktische Einblicke in den Beruf zu gewinnen",
+                "tun": "elektrische Anlagen zu installieren und zu prüfen",
+                "warum": "warum ein Fehler entsteht"},
 }
+TEXT_KEYS = ("dass_sie", "moeglichkeit", "tun", "warum")
 
 # Most specific patterns first; a match is removed before the next pattern
 # is tried ("Automatisierungs- und Systemtechnik" must not also count as
@@ -569,26 +640,28 @@ def group_of(fach: str) -> str:
 
 
 def elektro_values(fach: str) -> dict[str, str]:
-    """titel / reiz / praktikum / ziel for a specialty (NEUTRAL if unknown)."""
+    """titel / dass_sie / moeglichkeit / tun / warum (NEUTRAL if unknown)."""
     if fach not in ELEKTRO_FACH:
         fach = NEUTRAL
     data = ELEKTRO_GROUPS[group_of(fach)]
-    return {"titel": f"Elektroniker für {fach}" if fach else "Elektroniker", "reiz": data["reiz"],
-            "praktikum": data["praktikum"], "ziel": data["ziel"], "fach": fach}
+    return {"titel": f"Elektroniker für {fach}" if fach else "Elektroniker", "fach": fach,
+            **{key: data[key] for key in TEXT_KEYS}}
 
 
 ELEKTRO_PARAGRAPHS = [
     "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich um "
     "einen Ausbildungsplatz zum {titel}.",
-    "{reiz} Diesen Beruf möchte ich bei Ihnen von Grund auf praktisch erlernen.",
+    "Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
+    "Ausbildung {moeglichkeit}.",
     "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich selbst "
     "Schaltungen aufbaute, wollte ich genau verstehen, wie sie funktionieren, und habe gemerkt, dass schon kleine "
     "Details entscheidend sind.",
-    "{praktikum} In meinen Praktika wurde mir klar, dass dieser Beruf der richtige für mich ist. Besonders gern habe "
-    "ich nachvollzogen, wie Fehler gefunden und behoben werden. Dass mein Einsatz und meine Disziplin dabei "
-    "anerkannt wurden, hat mich zusätzlich bestärkt, und die Zusammenarbeit im Team hat mir viel Freude gemacht.",
-    "Deshalb möchte ich in der Ausbildung lernen, {ziel}. Diese Neugier möchte ich als {titel} weiterentwickeln und "
-    "mich langfristig in Ihrem Betrieb engagieren.",
+    "In meinen Praktika bei SONELGAZ, COSIDER und am Ausbildungszentrum Oumeddour Abd Elhak wurde mir klar, dass "
+    "dieser Beruf der richtige für mich ist. Besonders gern habe ich nachvollzogen, wie Fehler gefunden und behoben "
+    "werden. Dass mein Einsatz und meine Disziplin dabei anerkannt wurden, hat mich zusätzlich bestärkt, und die "
+    "Zusammenarbeit im Team hat mir viel Freude gemacht.",
+    "In der Ausbildung möchte ich deshalb nicht nur lernen, {tun}, sondern auch verstehen, {warum}. Diese Neugier "
+    "möchte ich als {titel} weiterentwickeln und mich langfristig in Ihrem Betrieb engagieren.",
     "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
     "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Außerdem möchte ich an "
     "Fortbildungen und Workshops im Elektrobereich teilnehmen und als verlässlicher Teil Ihres Teams meine "
@@ -597,10 +670,10 @@ ELEKTRO_PARAGRAPHS = [
     "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
 ]
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
-ELEKTRO_VERSION = 2
+ELEKTRO_VERSION = 3
 
 
-def elektroniker_v2(folder: str = "") -> "Bereich":
+def elektroniker_v3(folder: str = "") -> "Bereich":
     """The Elektroniker Bereich: specialty-matched letter (version 2)."""
     return Bereich("elektroniker", "Elektroniker", "Elektroniker", "Elektroniker",
                    subject="Bewerbung um eine Ausbildung zum {titel} (m/w/d) ab {beginn}",
@@ -610,4 +683,4 @@ def elektroniker_v2(folder: str = "") -> "Bereich":
                    core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
                               r"stadtwerke|netz|industrie",
                    exclude=r"informationselektronik", letter_position=1, specialty_mode="elektro",
-                   exclude_ad_title=True, version=ELEKTRO_VERSION, folder=folder)
+                   exclude_ad_title=True, version=ELEKTRO_VERSION, anlagen_inline=True, folder=folder)

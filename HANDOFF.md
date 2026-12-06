@@ -20,11 +20,13 @@ on Windows they run directly). Expected: all tests pass.
      signature, letter text, Anlagen, page of the Anschreiben. Stored in the
      app data folder, imported automatically (Bewerbungs_App.html or a
      Bewerbungs_Bereiche*.zip). Personal files are never in the repository.
-   - Elektroniker (1.8): letter per specialty (groups GEB, BT, AUTO, MA, GER,
-     NEUTRAL in `bereiche.py`), strict detection from the job ad, review window
-     before each run, one-time migration from `Bewerbungs_App_neu.html`
-     (cvElektro + base pages 4, 6–11 → 9 pages); Elektroniker is blocked until
-     that migration has worked.
+   - Start tab (1.9): the workflow in 4 steps with "Next: …" hint.
+   - Elektroniker (1.9): approved letter per specialty (groups GEB, BT, AUTO,
+     MA, GER, NEUTRAL in `bereiche.py`, texts `dass_sie/moeglichkeit/tun/warum`),
+     strict detection from the job ad, review window before each run, one-time
+     migration (v3) from `Bewerbungs_App_neu.html` + CV file
+     `Desktop\bewsystem\Lebenslauf_Elektroniker_NEU.pdf` (wins over
+     DATA.cvElektro; difference is reported) → 9 pages; blocked until done.
    - Safety tests (`tests/test_no_send.py`) pin which Gmail calls exist and where.
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the

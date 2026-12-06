@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
-from bereiche import (ELEKTRO_FACH, ELEKTRO_GROUPS, MIGRATION_ERROR, MIGRATION_MARK, NEW_APP,  # noqa: E402
+from bereiche import (ELEKTRO_FACH, MIGRATION_ERROR, MIGRATION_MARK, NEW_APP, PREVIOUS_MARK,  # noqa: E402
                       BereichStore, build_application, detect_fach, elektro_values, fill, group_of, letter_values)
 from pflege_csv import AssetError, Company, CsvRunner, select_companies  # noqa: E402
 from test_pflege_csv import HEADER, _pdf, _png  # noqa: E402
@@ -59,6 +59,53 @@ def text_of(page):
 
 CASES = ELEKTRO_FACH + [""]
 
+# The approved texts, copied from the task (independent of the code).
+APPROVED = {
+    "GEB": ("elektrische Installationen in Gebäuden planen und ausführen",
+            "praktische Einblicke in die Gebäudetechnik zu gewinnen",
+            "Installationen in Gebäuden auszuführen und zu prüfen", "warum ein Fehler entsteht"),
+    "BT": ("elektrische Anlagen in Betrieben betreuen und instand halten",
+           "zu lernen, wie Anlagen zuverlässig laufen und Störungen behoben werden",
+           "elektrische Anlagen in Betrieben zu warten und instand zu setzen", "warum eine Störung entsteht"),
+    "AUTO": ("Steuerungen und automatisierte Abläufe aufbauen und in Betrieb nehmen",
+             "praktische Einblicke in die Steuerungs- und Automatisierungstechnik zu gewinnen",
+             "Steuerungen aufzubauen und in Betrieb zu nehmen", "warum ein Ablauf nicht wie geplant funktioniert"),
+    "MA": ("Motoren und Antriebe montieren, prüfen und instand setzen",
+           "praktische Einblicke in die Antriebstechnik zu gewinnen",
+           "Motoren und Antriebe zu montieren und zu prüfen", "warum eine Maschine ausfällt"),
+    "GER": ("Geräte und Baugruppen fertigen und prüfen",
+            "zu lernen, wie elektronische Geräte aufgebaut und geprüft werden",
+            "Geräte und Baugruppen zu fertigen und zu prüfen", "warum in einer Schaltung ein Fehler auftritt"),
+    "NEUTRAL": ("elektrische Anlagen und Systeme praktisch umsetzen",
+                "praktische Einblicke in den Beruf zu gewinnen",
+                "elektrische Anlagen zu installieren und zu prüfen", "warum ein Fehler entsteht"),
+}
+
+
+def approved_letter(titel, group):
+    dass_sie, moeglichkeit, tun, warum = APPROVED[group]
+    return [
+        "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich "
+        f"um einen Ausbildungsplatz zum {titel}.",
+        f"Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
+        f"Ausbildung {moeglichkeit}.",
+        "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich "
+        "selbst Schaltungen aufbaute, wollte ich genau verstehen, wie sie funktionieren, und habe gemerkt, dass schon "
+        "kleine Details entscheidend sind.",
+        "In meinen Praktika bei SONELGAZ, COSIDER und am Ausbildungszentrum Oumeddour Abd Elhak wurde mir klar, dass "
+        "dieser Beruf der richtige für mich ist. Besonders gern habe ich nachvollzogen, wie Fehler gefunden und "
+        "behoben werden. Dass mein Einsatz und meine Disziplin dabei anerkannt wurden, hat mich zusätzlich bestärkt, "
+        "und die Zusammenarbeit im Team hat mir viel Freude gemacht.",
+        f"In der Ausbildung möchte ich deshalb nicht nur lernen, {tun}, sondern auch verstehen, {warum}. Diese "
+        f"Neugier möchte ich als {titel} weiterentwickeln und mich langfristig in Ihrem Betrieb engagieren.",
+        "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
+        "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Außerdem möchte ich an "
+        "Fortbildungen und Workshops im Elektrobereich teilnehmen und als verlässlicher Teil Ihres Teams meine "
+        "Kolleginnen und Kollegen unterstützen.",
+        "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
+        "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
+    ]
+
 
 @pytest.mark.parametrize("fach", CASES, ids=[f or "NEUTRAL" for f in CASES])
 def test_letter_matches_the_specialty(store, fach):
@@ -73,20 +120,18 @@ def test_letter_matches_the_specialty(store, fach):
     assert pages[1] == "CV-Elektro"
     assert pages[2:] == ["Basis 4", "Basis 6", "Basis 7", "Basis 8", "Basis 9", "Basis 10", "Basis 11"]
     titel = f"Elektroniker für {fach}" if fach else "Elektroniker"
-    group = ELEKTRO_GROUPS[group_of(fach)]
     values = letter_values(bereich, c)
     subject = fill(bereich.subject, values)
     mail_subject = fill(bereich.mail_subject, values)
     body = fill(BODY, {**values, "anrede": c.anrede})
     assert subject == f"Bewerbung um eine Ausbildung zum {titel} (m/w/d) ab 2027"
     assert mail_subject == f"Bewerbung um einen Ausbildungsplatz zum {titel} (m/w/d)"
-    assert f"Hiermit bewerbe ich mich um einen Ausbildungsplatz zum {titel}." in letter
-    assert f"Diese Neugier möchte ich als {titel} weiterentwickeln" in letter
-    assert group["reiz"] in letter and f"lernen, {group['ziel']}." in letter
-    if group["praktikum"]:
-        assert group["praktikum"] + " In meinen Praktika" in letter
-    else:
-        assert ". In meinen Praktika" in letter and "  " not in letter
+    for paragraph in approved_letter(titel, group_of(fach)):                  # word for word, in order
+        assert paragraph in letter, paragraph[:60]
+    positions = [letter.index(p) for p in approved_letter(titel, group_of(fach))]
+    assert positions == sorted(positions)
+    assert letter.index("Sehr geehrter Herr Schmidt,") < positions[0]
+    assert "Anlagen Lebenslauf, ÖSD-Zertifikat B2, Abiturzeugnis mit Notenübersicht, Praktikumszeugnisse" in letter
     assert "Sehr geehrter Herr Schmidt," in letter
     assert re.search(r"\d{2}\.\d{2}\.\d{4}", letter) and not re.search(r"Tébessa, \d", letter)
     assert all(item in letter for item in ("Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
@@ -95,7 +140,9 @@ def test_letter_matches_the_specialty(store, fach):
     for other in ELEKTRO_FACH:                                                  # never a foreign specialty
         if other != fach:
             for text in (letter, subject, mail_subject, body):
-                assert other not in text, (other, text[:80])
+                # approved AUTO wording "Steuerungs- und Automatisierungstechnik" is a field, not a specialty title
+                cleaned = text.replace("Steuerungs- und Automatisierungstechnik", "")
+                assert f"Elektroniker für {other}" not in text and other not in cleaned, (other, text[:80])
     if group_of(fach) != "GEB":                                                # "Gebäude" only for GEB
         for text in (letter, subject, mail_subject, body):
             assert "Gebäude" not in text
@@ -143,7 +190,7 @@ def test_migration_backs_up_and_replaces_old_documents(tmp_path):
     _new_app(tmp_path)
     store.auto_import([tmp_path])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 2
+    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 3
     assert "alter Text Studium" not in json.dumps(elektro.paragraphs)
     assert (elektro.path / MIGRATION_MARK).exists()
     backups = list(store.root.glob("elektroniker_backup_*"))
@@ -193,3 +240,62 @@ def test_corrected_specialty_is_used_for_letter_and_mail(gmail, db, config, back
     text = next(part.get_content() for part in msg.walk() if part.get_content_type() == "text/plain")
     assert "Ausbildungsplatz zum Elektroniker für Betriebstechnik (m/w/d) bei Elektro A bewerben." in text
     assert runner.items[0].path.name == "Amine_Haouam_Ausbildung_Elektroniker_Elektro_A.pdf"
+
+
+def test_after_the_18_update_only_text_and_settings_are_replaced(tmp_path):
+    """Documents already came from Bewerbungs_App_neu.html (1.8): the new
+    text is applied without needing that file again; documents are kept."""
+    store = BereichStore(tmp_path / "data")
+    folder = store.root / "elektroniker"
+    (folder / "basis.pdf").write_bytes(_labelled_pdf(["CV-Elektro"] + [f"Basis {i}" for i in (4, 6, 7, 8, 9, 10, 11)]))
+    (folder / "unterschrift.png").write_bytes(_png())
+    (folder / "bereich.json").write_text(json.dumps({"key": "elektroniker", "name": "Elektroniker",
+                                                     "file_word": "Elektroniker", "titel": "Elektroniker",
+                                                     "paragraphs": ["{reiz} alter 1.8-Text"], "version": 2}),
+                                         encoding="utf-8")
+    (folder / PREVIOUS_MARK).write_text("x", encoding="utf-8")
+    before = (folder / "basis.pdf").read_bytes()
+    assert not store.get("elektroniker").ready                  # old text: blocked until updated
+    store.auto_import([tmp_path / "no_html_here"])
+    elektro = store.get("elektroniker")
+    assert elektro.ready and elektro.version == 3 and elektro.anlagen_inline
+    assert "{dass_sie}" in " ".join(elektro.paragraphs) and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
+    assert (folder / "basis.pdf").read_bytes() == before
+    assert len(list(store.root.glob("elektroniker_backup_*"))) == 1
+
+
+def test_cv_file_wins_and_a_difference_is_reported(tmp_path):
+    from pypdf import PdfReader
+    from bereiche import CV_FILE
+    store = BereichStore(tmp_path / "data")
+    _new_app(tmp_path)                                                         # DATA.cvElektro = "CV-Elektro"
+    (tmp_path / CV_FILE).write_bytes(_labelled_pdf(["CV-Datei NEU"]))
+    store.auto_import([tmp_path])
+    elektro = store.get("elektroniker")
+    pages = [text_of(p) for p in PdfReader(str(elektro.file("basis"))).pages]
+    assert pages[0] == "CV-Datei NEU" and len(pages) == 8
+    assert elektro.ready and "unterscheiden sich" in elektro.status()["lebenslauf"]
+
+
+def test_identical_cv_file_gives_no_warning(tmp_path):
+    from bereiche import CV_FILE
+    store = BereichStore(tmp_path / "data")
+    _new_app(tmp_path)
+    (tmp_path / CV_FILE).write_bytes(_labelled_pdf(["CV-Elektro"]))            # same content as DATA.cvElektro
+    store.auto_import([tmp_path])
+    assert "unterscheiden" not in store.get("elektroniker").status()["lebenslauf"]
+
+
+def test_after_18_update_the_cv_page_is_swapped_for_the_file(tmp_path):
+    from pypdf import PdfReader
+    from bereiche import CV_FILE
+    store = BereichStore(tmp_path / "data")
+    folder = store.root / "elektroniker"
+    (folder / "basis.pdf").write_bytes(_labelled_pdf(["CV-Elektro"] + [f"Basis {i}" for i in (4, 6, 7, 8, 9, 10, 11)]))
+    (folder / "unterschrift.png").write_bytes(_png())
+    (folder / PREVIOUS_MARK).write_text("x", encoding="utf-8")
+    (tmp_path / CV_FILE).write_bytes(_labelled_pdf(["CV-Datei NEU"]))
+    store.auto_import([tmp_path])
+    pages = [text_of(p) for p in PdfReader(str(folder / "basis.pdf")).pages]
+    assert pages == ["CV-Datei NEU", "Basis 4", "Basis 6", "Basis 7", "Basis 8", "Basis 9", "Basis 10", "Basis 11"]
+    assert "ersetzt" in store.get("elektroniker").status()["lebenslauf"]

@@ -377,25 +377,33 @@ files automatically*) from `Bewerbungs_App.html` or a
 Downloads or Documents. Nothing personal is part of the program; the fonts
 (Carlito, SIL Open Font License) are included.
 
+### Start page (first tab)
+
+The **▶ Start** tab is the whole workflow in four steps: 1 Gmail, 2 what you
+apply for (each Bereich with ✔ ready / ✖ what is missing and a *Set up*
+button), 3 company list (*Check list (Excel)* curates it), 4 Go. The line at
+the top always says what to do next. *Really send e-mails* is off by default
+(test run: PDFs are built, nothing is sent) and asks before it turns on.
+Progress, Pause and Stop are on the same page; *Details / results* opens the
+Bulk tab.
+
 ### Elektroniker: Anschreiben per specialty
 
-For the Bereich **Elektroniker** every company gets an Anschreiben for its
-specialty: subject ("… zum Elektroniker für <Fachrichtung> (m/w/d) ab
-2027"), letter (P2 why this specialty, P4 the matching internship, P5 what to
-learn), e-mail subject and text. The specialty is read only from the job ad;
-if it is missing, unclear or several are named, the neutral letter
-("Elektroniker") is used – there is no default specialty, and no letter ever
-names another specialty. Before a run, a window lists every company with its
-detected specialty; select rows and change it, *Weiter* starts (corrections
-are remembered). The curated Excel shows the detected specialty too.
-Informationselektroniker ads stay excluded.
+Every company gets the approved letter for its specialty (P2 "Bei Ihnen
+spricht mich besonders an, dass Sie …", P5 "… nicht nur lernen, …, sondern
+auch verstehen, …"; groups GEB, BT, AUTO, MA, GER, NEUTRAL), with subject,
+e-mail subject and e-mail text for the same "Elektroniker für
+<Fachrichtung>". The specialty is read only from the job ad; missing, unclear
+or several → NEUTRAL ("Elektroniker"); no default. A window before each run
+lists the detected specialty per company and lets you change it.
+Informationselektroniker ads stay excluded. Anlagen in one line.
 
-PDF: Anschreiben, CV (`DATA.cvElektro`), then pages 4 and 6–11 of
-`DATA.base` of `Bewerbungs_App_neu.html` – 9 pages. On first start after the
-update the app replaces the old Elektroniker documents once from that file
-(Desktop\bewsystem, Desktop, Downloads, Documents), after backing up the old
-folder (`bereiche\elektroniker_backup_<date>`). Until this has worked,
-Elektroniker cannot be sent (tab Bereiche shows why).
+PDF (9 pages): Anschreiben, CV from `Desktop\bewsystem\Lebenslauf_Elektroniker_NEU.pdf`
+(if it differs from `DATA.cvElektro`, the file is used and the Bereiche tab
+says so), then pages 4 and 6–11 of `DATA.base` of `Bewerbungs_App_neu.html`.
+A one-time update backs up `bereiche\elektroniker` and replaces text,
+settings and documents (after the 1.8 update only text, settings and the CV
+page). Until it has worked, Elektroniker cannot be sent.
 
 ### Run from CSV (Pflegefachmann)
 

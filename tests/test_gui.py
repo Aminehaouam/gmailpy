@@ -698,3 +698,46 @@ def test_specialty_dialog_changes_selected_rows(make_app):
     assert dialog.tree.set("b@x.de", "fach") == "Geräte und Systeme"
     dialog.accept()
     assert dialog.result == {"a@x.de": "Betriebstechnik", "b@x.de": "Geräte und Systeme"}
+
+
+def test_start_page_guides_step_by_step(make_app, backend, tmp_path):
+    pytest.importorskip("reportlab")
+    import test_pflege_csv as t
+    app, script = make_app()
+    assert app.notebook.select() == str(app.start_tab)                 # opens on the Start page
+    app._start_refresh()
+    assert app.start_next.cget("text") == "Next: Connect Gmail (step 1)."
+    assert app.start_go.instate(["disabled"])
+    connect(app)
+    app.bulk_bereich_var.set("Pflegefachmann")
+    app._start_refresh()
+    assert "Set up 'Pflegefachmann'" in app.start_next.cget("text")
+    pflege = app.bereiche.get("pflege")
+    pflege.file("basis").write_bytes(t._pdf(5))
+    pflege.file("unterschrift").write_bytes(t._png())
+    app._start_refresh()
+    assert app.start_next.cget("text") == "Next: Choose the company list (step 3)."
+    csv_file = tmp_path / "liste.csv"
+    csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS[:2]) + "\n", encoding="utf-8-sig")
+    app.bulk_csv_var.set(str(csv_file))
+    app._start_refresh()
+    assert app.start_next.cget("text").startswith("Ready") and not app.start_go.instate(["disabled"])
+    assert "test run" in app.start_go.cget("text")                       # dry-run stays on
+    script.answer_yes = False
+    app.start_really.set(True)
+    app._start_really_toggled()                                          # "Really send?" -> no
+    assert app.dry_run_active and not app.start_really.get()
+    app.bulk_delay_var.set(0)
+    app._start_go()
+    assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
+    assert backend.sent == [] and backend.created == []
+    assert "PDFs done (100 %)" in app.start_progress.cget("text")
+
+
+def test_start_page_shows_why_elektroniker_is_blocked(make_app):
+    app, _script = make_app()
+    app.bulk_bereich_var.set("Elektroniker")
+    app._start_refresh()
+    texts = [w.cget("text") for row in app.start_bereich_frame.winfo_children() for w in row.winfo_children()
+             if isinstance(w, tk.ttk.Label)]
+    assert any("Elektroniker update" in text for text in texts)
