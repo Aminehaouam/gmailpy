@@ -164,11 +164,29 @@ class BereichStore:
         self.root = Path(root) / "bereiche"
         self.root.mkdir(parents=True, exist_ok=True)
         self._adopt_second_elektroniker()
+        self._update_elektroniker_text()
         for default in default_bereiche():
             target = self.root / default.key / "bereich.json"
             if not target.exists():
                 default.folder = str(self.root / default.key)
                 default.save()
+
+    def _update_elektroniker_text(self) -> None:
+        """Version 3 -> 4: P1 says only "wohne in Algerien" and the Anlagen
+        are a list with dashes.  Nothing else of the Bereich is changed."""
+        info = self.root / "elektroniker" / "bereich.json"
+        try:
+            data = json.loads(info.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if data.get("version") != 3:
+            return
+        data["paragraphs"] = [p.replace("wohne in Tébessa, Algerien.", "wohne in Algerien.")
+                              for p in data.get("paragraphs", [])]
+        data["anlagen_inline"] = False
+        data["version"] = ELEKTRO_VERSION
+        info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        log.info("Elektroniker letter updated to version %s", ELEKTRO_VERSION)
 
     def _adopt_second_elektroniker(self) -> None:
         """A second Elektroniker Bereich made by hand (e.g. "Elektroniker 2")
@@ -681,7 +699,7 @@ def elektro_values(fach: str) -> dict[str, str]:
 
 
 ELEKTRO_PARAGRAPHS = [
-    "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich um "
+    "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Algerien. Hiermit bewerbe ich mich um "
     "einen Ausbildungsplatz zum {titel}.",
     "Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
     "Ausbildung {moeglichkeit}.",
@@ -702,7 +720,7 @@ ELEKTRO_PARAGRAPHS = [
     "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
 ]
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
-ELEKTRO_VERSION = 3
+ELEKTRO_VERSION = 4          # 4: "wohne in Algerien", Anlagen as a list with dashes
 
 
 def elektroniker_job(folder: str = "") -> "Bereich":
@@ -727,4 +745,4 @@ def elektroniker_v3(folder: str = "") -> "Bereich":
                    core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
                               r"stadtwerke|netz|industrie",
                    exclude=r"informationselektronik", letter_position=1, specialty_mode="elektro",
-                   exclude_ad_title=True, version=ELEKTRO_VERSION, anlagen_inline=True, folder=folder)
+                   exclude_ad_title=True, version=ELEKTRO_VERSION, anlagen_inline=False, folder=folder)

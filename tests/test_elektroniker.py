@@ -85,7 +85,7 @@ APPROVED = {
 def approved_letter(titel, group):
     dass_sie, moeglichkeit, tun, warum = APPROVED[group]
     return [
-        "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Tébessa, Algerien. Hiermit bewerbe ich mich "
+        "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Algerien. Hiermit bewerbe ich mich "
         f"um einen Ausbildungsplatz zum {titel}.",
         f"Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
         f"Ausbildung {moeglichkeit}.",
@@ -131,7 +131,8 @@ def test_letter_matches_the_specialty(store, fach):
     positions = [letter.index(p) for p in approved_letter(titel, group_of(fach))]
     assert positions == sorted(positions)
     assert letter.index("Sehr geehrter Herr Schmidt,") < positions[0]
-    assert "Anlagen Lebenslauf, ÖSD-Zertifikat B2, Abiturzeugnis mit Notenübersicht, Praktikumszeugnisse" in letter
+    assert "Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse" in letter
+    assert "Tébessa, Algerien" not in letter
     assert "Sehr geehrter Herr Schmidt," in letter
     assert re.search(r"\d{2}\.\d{2}\.\d{4}", letter) and not re.search(r"Tébessa, \d", letter)
     assert all(item in letter for item in ("Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
@@ -190,7 +191,7 @@ def test_migration_backs_up_and_replaces_old_documents(tmp_path):
     _new_app(tmp_path)
     store.auto_import([tmp_path])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 3
+    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 4
     assert "alter Text Studium" not in json.dumps(elektro.paragraphs)
     assert (elektro.path / MIGRATION_MARK).exists()
     backups = list(store.root.glob("elektroniker_backup_*"))
@@ -258,7 +259,7 @@ def test_after_the_18_update_only_text_and_settings_are_replaced(tmp_path):
     assert not store.get("elektroniker").ready                  # old text: blocked until updated
     store.auto_import([tmp_path / "no_html_here"])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.version == 3 and elektro.anlagen_inline
+    assert elektro.ready and elektro.version == 4 and not elektro.anlagen_inline
     assert "{dass_sie}" in " ".join(elektro.paragraphs) and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
     assert (folder / "basis.pdf").read_bytes() == before
     assert len(list(store.root.glob("elektroniker_backup_*"))) == 1
@@ -323,3 +324,18 @@ def test_self_made_second_elektroniker_is_renamed(tmp_path):
     assert job.name == "Elektroniker Job" and job.paragraphs == ["Mein Text"]
     assert (job.path / "basis.pdf").exists() and not own.exists()
     assert sum(1 for b in store.all() if "Elektroniker" in b.name) == 2
+
+
+def test_version_3_letter_is_updated_without_touching_anything_else(tmp_path):
+    store = BereichStore(tmp_path / "data")
+    folder = store.root / "elektroniker"
+    data = json.loads((folder / "bereich.json").read_text(encoding="utf-8"))
+    data.update(version=3, anlagen_inline=True, shift=40, gap=7)
+    data["paragraphs"][0] = data["paragraphs"][0].replace("wohne in Algerien.", "wohne in Tébessa, Algerien.")
+    (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    (folder / MIGRATION_MARK).write_text("x", encoding="utf-8")
+    elektro = BereichStore(tmp_path / "data").get("elektroniker")
+    assert elektro.version == 4 and not elektro.anlagen_inline
+    assert "wohne in Algerien. Hiermit" in elektro.paragraphs[0] and "Tébessa" not in elektro.paragraphs[0]
+    assert elektro.shift == 40 and elektro.gap == 7 and elektro.paragraphs[1:] == data["paragraphs"][1:]
+    assert (folder / MIGRATION_MARK).exists()
