@@ -98,6 +98,24 @@ _WRONG_DEPARTMENT = re.compile(r"rettsan|rettung|notfall|fsj|bfd|freiwillig|ehre
                                r"buchhaltung|rechnung|einkauf|technik|kita|schule\.de$|noreply|no-reply", re.I)
 
 
+_GENERIC = re.compile(r"^(info|kontakt|contact|mail|e-?mail|office|service|verwaltung|zentrale|post|hallo|hello|"
+                      r"empfang|sekretariat|vertrieb|sales|anfrage|anfragen|team|buero|büro)\d*$", re.I)
+_APPLY = re.compile(r"bewerbung|ausbildung|azubi|karriere|career|jobs?\b|^job|personal|^hr\b|recruiting", re.I)
+
+
+def _apply_address(main: str, emails: list[str]) -> str:
+    """A general address (info@, kontakt@ ...) is replaced by the company's
+    own application address on the same domain (bewerbung@, jobs@ ...).
+    Personal addresses (e.g. the contact person of the ad) are kept."""
+    if not _GENERIC.match(main.split("@", 1)[0]):
+        return main
+    for email in sorted(emails, key=_rank_address):
+        if email != main and domain_key(email) == domain_key(main) and _APPLY.search(email.split("@", 1)[0]) \
+                and _rank_address(email) < 100:
+            return email
+    return main
+
+
 def _rank_address(email: str) -> int:
     local = email.split("@", 1)[0].lower()
     if _WRONG_DEPARTMENT.search(local):
@@ -170,6 +188,15 @@ class Company:
     fach: str = ""              # Elektroniker specialty (from the job ad)
     ort: str = ""
 
+    @property
+    def own_addresses(self) -> list[str]:
+        """The chosen address plus the company's other addresses on the same
+        domain (bewerbung@ / info@ / jobs@ ...): "already sent" is checked for
+        all of them, so the company never gets a 2nd application through
+        another of its addresses.  Free-mail and foreign domains are left out."""
+        key = domain_key(self.email)
+        return [self.email] + [e for e in self.other_emails if domain_key(e) == key and e != self.email][:4]
+
 
 def _emails_of(row: dict[str, str]) -> list[str]:
     found: list[str] = []
@@ -215,7 +242,8 @@ DUPLICATE = "doppelt (gleiche E-Mail-Adresse / Organisation - eine Bewerbung an 
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                      row_reasons: dict[int, str] | None = None, core_types: str | None = None,
                      exclude: str | None = None, exclude_ad_title: bool = False,
-                     one_per_org: bool = False) -> tuple[list[Company], dict[str, list[str]]]:
+                     one_per_org: bool = False,
+                     prefer_apply_address: bool = False) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
     ones by reason (row_reasons: original row position -> reason).
     core_types / exclude: the Bereich's rules (default: Pflege).
@@ -249,6 +277,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         main = (row.get("email") or "").lower().strip()
         ranked = sorted(emails, key=_rank_address)
         chosen = main if main in emails and _rank_address(main) < 100 else ranked[0]
+        if prefer_apply_address:
+            chosen = _apply_address(chosen, emails)
         if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
             skip("schon beworben", row)
             continue
@@ -277,6 +307,16 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
     return chosen_list, skipped
 
 
+def bereich_rules(bereich: Any) -> dict[str, Any]:
+    """select_companies() rules of a Bereich (none = the Pflege defaults)."""
+    if bereich is None:
+        return {}
+    return {"core_types": bereich.core_types, "exclude": bereich.exclude,
+            "exclude_ad_title": bereich.exclude_ad_title,
+            # bewerbung@ instead of info@ - not for Pflege and Gastronomie (kept as they are)
+            "prefer_apply_address": getattr(bereich, "key", "") not in ("pflege", "gastronomie")}
+
+
 @dataclass
 class Curation:
     rows: list[dict[str, str]]
@@ -303,9 +343,8 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
     for every chosen organisation - companies already written to outside the
     app come off the list."""
     row_reasons: dict[int, str] = {}
-    rules = ({"core_types": bereich.core_types, "exclude": bereich.exclude,
-              "exclude_ad_title": bereich.exclude_ad_title} if bereich is not None else {})
-    companies, _skipped = select_companies(rows, sent, row_reasons, one_per_org=one_per_org, **rules)
+    companies, _skipped = select_companies(rows, sent, row_reasons, one_per_org=one_per_org,
+                                           **bereich_rules(bereich))
     checked = False
     if sent_check is not None:
         kept = []
@@ -315,7 +354,8 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
                 break
             if progress:
                 progress(n, len(companies))
-            if sent_check(domain_key(company.email) if one_per_org else company.email):
+            targets = [domain_key(company.email)] if one_per_org else company.own_addresses
+            if any(sent_check(t) for t in targets):
                 row_reasons[company.row_index] = GMAIL_SENT
             else:
                 kept.append(company)
@@ -511,8 +551,7 @@ class CsvRunner:
         self.out_dir = Path(folder) / "sent_pdfs" / self.bereich.file_word
         self.out_dir.mkdir(parents=True, exist_ok=True)
         companies, self.skipped_at_start = select_companies(
-            read_csv(self.csv_path), self.sent, core_types=self.bereich.core_types, exclude=self.bereich.exclude,
-            exclude_ad_title=self.bereich.exclude_ad_title, one_per_org=self.one_per_org)
+            read_csv(self.csv_path), self.sent, one_per_org=self.one_per_org, **bereich_rules(self.bereich))
         for company in companies:
             if company.email in self.fach_overrides:
                 company.fach = self.fach_overrides[company.email]
@@ -607,12 +646,13 @@ class CsvRunner:
         from bereiche import BODY, LetterTooLong as TooLong, build_application, fill, letter_values
         assert company is not None and self.out_dir is not None
         # Never twice: this app's history, then Gmail "Sent" (whole organisation).
-        if self.db.sent_to_address(company.email):
-            return self._skip(item, ALREADY, "laut Verlauf dieser App schon gesendet")
+        for address in company.own_addresses:
+            if self.db.sent_to_address(address):
+                return self._skip(item, ALREADY, f"laut Verlauf dieser App schon gesendet ({address})")
         try:
-            target = domain_key(company.email) if self.one_per_org else company.email
-            if self.gmail.sent_to(target):
-                return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {target}")
+            for target in ([domain_key(company.email)] if self.one_per_org else company.own_addresses):
+                if self.gmail.sent_to(target):
+                    return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {target}")
         except GmailAuthError as exc:
             return StepResult(item, retry_same=True, stop_reason=f"Gmail-Anmeldung: {exc}", auth_problem=True)
         except GmailNetworkError as exc:

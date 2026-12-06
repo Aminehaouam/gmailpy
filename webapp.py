@@ -36,8 +36,8 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (PRIORITIES, Company, CsvRunner, curate, read_csv, select_companies, write_curated_csv,
-                        write_workbook)
+from pflege_csv import (PRIORITIES, Company, CsvRunner, bereich_rules, curate, read_csv, select_companies,
+                        write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
 log = logging.getLogger("webapp")
@@ -527,8 +527,7 @@ class Controller:
         if path is None or b is None:
             raise UserError("Choose the list and what you apply as first.")
         saved = self._saved_specialties(b)
-        companies, _ = select_companies(read_csv(path), self.bereiche.sent_list(), core_types=b.core_types,
-                                        exclude=b.exclude, exclude_ad_title=b.exclude_ad_title,
+        companies, _ = select_companies(read_csv(path), self.bereiche.sent_list(), **bereich_rules(b),
                                         one_per_org=self.one_per_org)
         prios = set(self.priorities())
         rows = [{"email": c.email, "name": c.name, "ort": c.ort or c.city, "detected": c.fach,

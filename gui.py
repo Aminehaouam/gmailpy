@@ -2285,14 +2285,13 @@ class App(tk.Tk):
         """Elektroniker: show the detected specialty of every company and let
         the user change it before anything is built or sent.  Corrections are
         kept in the Bereich folder (fachrichtungen.json, by e-mail address)."""
-        from pflege_csv import select_companies
+        from pflege_csv import bereich_rules, select_companies
         saved_path = bereich.path / "fachrichtungen.json"
         try:
             saved = json.loads(saved_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
-        companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), core_types=bereich.core_types,
-                                        exclude=bereich.exclude, exclude_ad_title=bereich.exclude_ad_title,
+        companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), **bereich_rules(bereich),
                                         one_per_org=bool(self.config_obj.data.get("one_per_organisation", False)))
         companies = [c for c in companies if c.priority in set(priorities)]
         for c in companies:

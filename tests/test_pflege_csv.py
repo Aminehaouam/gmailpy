@@ -286,3 +286,28 @@ def test_job_finder_export_is_read_directly(tmp_path):
     assert list(reasons.values()) == [["Ohne Mail AG"]]
     from bereiche import fach_of
     assert fach_of(next(r for r in rows if r["name"] == "Elektro Muster GmbH")) == "Betriebstechnik"
+
+
+def test_application_address_beats_info_for_elektroniker():
+    from pflege_csv import bereich_rules, select_companies
+    from bereiche import default_bereiche, elektroniker_job, elektroniker_v3
+    row = {"name": "VAF GmbH", "type": "Elektrotechnik", "email": "info@vaf.de",
+           "other_emails": "jobs@vaf.de | presse@vaf.de | info@hwk.de", "address": "Str. 1, 73441 Bopfingen"}
+    person = dict(row, name="Hekatron", email="alexander.zimmermann@vaf.de")
+    for bereich in (elektroniker_v3(), elektroniker_job()):
+        companies, _ = select_companies([row, person], **bereich_rules(bereich))
+        emails = {c.name: c.email for c in companies}
+        assert emails == {"VAF GmbH": "jobs@vaf.de", "Hekatron": "alexander.zimmermann@vaf.de"}  # a person stays
+    pflege = default_bereiche()[0]
+    companies, _ = select_companies([dict(row, name="Pflegeheim Sonne", type="Pflegeheim")], **bereich_rules(pflege))
+    assert companies[0].email == "info@vaf.de"                                     # Pflege unchanged
+
+
+def test_already_sent_covers_all_own_addresses(tmp_path):
+    from pflege_csv import Company, curate
+    c = Company(name="X", email="jobs@vaf.de", priority="A", other_emails=["info@vaf.de", "info@hwk.de"])
+    assert c.own_addresses == ["jobs@vaf.de", "info@vaf.de"]                        # not the Handwerkskammer
+    rows = [{"name": "VAF", "type": "Elektrotechnik", "email": "jobs@vaf.de", "other_emails": "info@vaf.de"}]
+    asked = []
+    cur = curate(rows, sent_check=lambda a: asked.append(a) or a == "info@vaf.de")
+    assert cur.companies == [] and asked == ["jobs@vaf.de", "info@vaf.de"]
