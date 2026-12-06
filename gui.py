@@ -89,26 +89,33 @@ from sound import play_success_sound
 log = logging.getLogger(__name__)
 
 COLORS = {
-    "bg": "#f3f5f8",
+    # warm paper workspace, navy ink sidebar, amber highlight, royal-blue action
+    "bg": "#f6f4ef",
     "card": "#ffffff",
-    "border": "#d8dee8",
-    "text": "#1f2933",
-    "muted": "#5f6b7a",
-    "header": "#1e3a5f",
+    "border": "#e5e0d6",
+    "text": "#1b2233",
+    "muted": "#6a7182",
+    "header": "#1b2a52",           # section titles
     "header_text": "#ffffff",
     "header_sub": "#c7d4e6",
-    "accent": "#2563eb",
-    "accent_active": "#1d4ed8",
-    "success": "#15803d",
-    "success_active": "#166534",
-    "danger": "#b91c1c",
-    "disabled_bg": "#e5e9f0",
-    "disabled_fg": "#98a2b3",
-    "ok_bg": "#e6f4ea", "ok_fg": "#14532d",
-    "warn_bg": "#fff3dc", "warn_fg": "#7a4500",
-    "stop_bg": "#fde8e8", "stop_fg": "#7f1d1d",
-    "info_bg": "#e8f0fe", "info_fg": "#1e3a8a",
-    "neutral_bg": "#eef1f5", "neutral_fg": "#3e4a59",
+    "side": "#151c2e",
+    "side_hover": "#1e2740",
+    "side_active": "#252f4d",
+    "side_text": "#e8eaf0",
+    "side_muted": "#8e96aa",
+    "amber": "#f0a43a",
+    "accent": "#2b4ac7",
+    "accent_active": "#213a9e",
+    "success": "#1f7a4d",
+    "success_active": "#17603c",
+    "danger": "#c2362b",
+    "disabled_bg": "#eeebe4",
+    "disabled_fg": "#a3a7b1",
+    "ok_bg": "#e7f4ec", "ok_fg": "#14532d",
+    "warn_bg": "#fdf1dc", "warn_fg": "#7a4500",
+    "stop_bg": "#fbe7e4", "stop_fg": "#7f1d1d",
+    "info_bg": "#e8edfb", "info_fg": "#1b2a6b",
+    "neutral_bg": "#efece5", "neutral_fg": "#3e4a59",
 }
 
 BANNER_ICONS = {"ok": "✔", "warn": "⚠", "stop": "✖", "info": "ℹ", "neutral": "•"}
@@ -207,9 +214,13 @@ def open_in_file_manager(path: Path) -> None:
 def _setup_style(root: tk.Tk) -> dict[str, str]:
     import tkinter.font as tkfont
 
-    family = "Segoe UI" if sys.platform == "win32" else ("Helvetica Neue" if sys.platform == "darwin" else "DejaVu Sans")
-    if family not in tkfont.families(root):
-        family = tkfont.nametofont("TkDefaultFont").actual("family")
+    available = set(tkfont.families(root))
+
+    def pick(*names: str) -> str:
+        return next((n for n in names if n in available), tkfont.nametofont("TkDefaultFont").actual("family"))
+
+    family = pick("Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", "Inter", "DejaVu Sans")
+    display = pick("Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI", "Helvetica Neue", "DejaVu Sans")
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont"):
         try:
             tkfont.nametofont(name).configure(family=family, size=10)
@@ -217,7 +228,11 @@ def _setup_style(root: tk.Tk) -> dict[str, str]:
             pass
     fonts = {
         "family": family,
-        "title": (family, 17, "bold"),
+        "display": display,
+        "title": (display, 19, "bold"),
+        "brand": (display, 15, "bold"),
+        "nav": (family, 11),
+        "nav_on": (family, 11, "bold"),
         "subtitle": (family, 10),
         "section": (family, 11, "bold"),
         "bold": (family, 10, "bold"),
@@ -242,30 +257,55 @@ def _setup_style(root: tk.Tk) -> dict[str, str]:
     style.configure("Header.TFrame", background=c["header"])
     style.configure("HeaderTitle.TLabel", background=c["header"], foreground=c["header_text"], font=fonts["title"])
     style.configure("HeaderSub.TLabel", background=c["header"], foreground=c["header_sub"], font=fonts["subtitle"])
-    style.configure("PillOn.TLabel", background="#dcfce7", foreground="#14532d", font=fonts["bold"], padding=(10, 4))
-    style.configure("PillOff.TLabel", background="#e5e7eb", foreground="#374151", font=fonts["bold"], padding=(10, 4))
-    style.configure("PillWarn.TLabel", background="#fef3c7", foreground="#78350f", font=fonts["bold"], padding=(10, 4))
-    style.configure("PillDry.TLabel", background="#fde68a", foreground="#713f12", font=fonts["bold"], padding=(10, 4))
-    style.configure("PillLive.TLabel", background="#fecaca", foreground="#7f1d1d", font=fonts["bold"], padding=(10, 4))
+    for pill, bg, fg in (("PillOn", "#173a2c", "#86e2ae"), ("PillOff", c["side_active"], "#b4bccd"),
+                         ("PillWarn", "#3b311e", "#f5c66b"), ("PillDry", "#3b311e", "#f5c66b"),
+                         ("PillLive", "#47222a", "#ff9f9f")):
+        style.configure(f"{pill}.TLabel", background=bg, foreground=fg, font=fonts["bold"], padding=(10, 6),
+                        wraplength=196)
+    style.configure("Side.TFrame", background=c["side"])
+    style.configure("SideBrand.TLabel", background=c["side"], foreground="#ffffff", font=fonts["brand"])
+    style.configure("SideMuted.TLabel", background=c["side"], foreground=c["side_muted"], font=fonts["small"])
+    style.configure("SideAmber.TFrame", background=c["amber"])
+    for nav, bg, fg, font in (("Nav", c["side"], c["side_text"], fonts["nav"]),
+                              ("NavOn", c["side_active"], "#ffffff", fonts["nav_on"])):
+        style.configure(f"{nav}.TButton", background=bg, foreground=fg, bordercolor=bg, lightcolor=bg, darkcolor=bg,
+                        focuscolor=bg, font=font, anchor="w", padding=(18, 10), relief="flat")
+        style.map(f"{nav}.TButton", background=[("pressed", c["side_active"]), ("active", c["side_hover"]
+                                                                                   if nav == "Nav" else bg)],
+                  bordercolor=[("active", c["side_hover"] if nav == "Nav" else bg)],
+                  lightcolor=[("active", c["side_hover"] if nav == "Nav" else bg)],
+                  darkcolor=[("active", c["side_hover"] if nav == "Nav" else bg)])
+    style.configure("PageTitle.TLabel", background=c["bg"], foreground=c["text"], font=fonts["title"])
+    style.configure("PageSub.TLabel", background=c["bg"], foreground=c["muted"], font=fonts["normal"])
+    style.configure("Next.TLabel", background="#fff4e0", foreground="#6b4a12", font=fonts["section"],
+                    padding=(14, 10))
+    style.layout("Side.TNotebook.Tab", [])              # pages are chosen in the sidebar
+    style.configure("Side.TNotebook", background=c["bg"], borderwidth=0, tabmargins=0, bordercolor=c["bg"],
+                    lightcolor=c["bg"], darkcolor=c["bg"])
+    style.layout("Side.TNotebook", [("Notebook.client", {"sticky": "nswe"})])
 
-    style.configure("Card.TLabelframe", background=c["card"], bordercolor=c["border"], relief="solid",
-                    borderwidth=1, padding=(14, 10))
+    style.configure("Card.TLabelframe", background=c["card"], bordercolor=c["border"], lightcolor=c["card"],
+                    darkcolor=c["card"], relief="solid", borderwidth=1, padding=(16, 40, 16, 14),
+                    labelmargins=0)
+    style.configure("CardBox.TFrame", background=c["card"], bordercolor=c["border"], lightcolor=c["card"],
+                    darkcolor=c["card"], relief="solid", borderwidth=1)
+    style.configure("CardTitle.TLabel", background=c["card"], foreground=c["header"], font=fonts["section"])
     style.configure("Card.TLabelframe.Label", background=c["card"], foreground=c["header"], font=fonts["section"])
     style.configure("Card.TCheckbutton", background=c["card"], foreground=c["text"])
     style.map("Card.TCheckbutton", background=[("active", c["card"])])
     style.configure("Card.TRadiobutton", background=c["card"], foreground=c["text"])
     style.map("Card.TRadiobutton", background=[("active", c["card"])])
 
-    style.configure("TButton", padding=(12, 6), background="#ffffff", foreground=c["text"],
-                    bordercolor=c["border"], focuscolor=c["accent"], lightcolor="#ffffff", darkcolor="#ffffff")
+    style.configure("TButton", padding=(14, 7), background="#ffffff", foreground=c["text"],
+                    bordercolor="#d8d2c6", focuscolor=c["accent"], lightcolor="#ffffff", darkcolor="#ffffff")
     style.map("TButton",
-              background=[("disabled", c["disabled_bg"]), ("pressed", "#e2e8f0"), ("active", "#eef2f7")],
+              background=[("disabled", c["disabled_bg"]), ("pressed", "#ebe6dc"), ("active", "#f4f1ea")],
               foreground=[("disabled", c["disabled_fg"])])
     for name, base, active in (("Accent", c["accent"], c["accent_active"]),
                                ("Success", c["success"], c["success_active"]),
                                ("Danger", c["danger"], "#991b1b")):
         style.configure(f"{name}.TButton", background=base, foreground="#ffffff", bordercolor=base,
-                        lightcolor=base, darkcolor=base, font=fonts["bold"])
+                        lightcolor=base, darkcolor=base, font=fonts["bold"], padding=(18, 9))
         style.map(f"{name}.TButton",
                   background=[("disabled", c["disabled_bg"]), ("pressed", active), ("active", active)],
                   foreground=[("disabled", c["disabled_fg"])],
@@ -277,17 +317,29 @@ def _setup_style(root: tk.Tk) -> dict[str, str]:
 
     style.configure("Treeview", background="#ffffff", fieldbackground="#ffffff", foreground=c["text"],
                     rowheight=26, bordercolor=c["border"])
-    style.configure("Treeview.Heading", background="#eef1f5", foreground=c["text"], font=fonts["bold"],
-                    relief="flat", padding=(6, 4))
-    style.map("Treeview", background=[("selected", "#dbe7fd")], foreground=[("selected", c["text"])])
-    style.configure("TNotebook", background=c["bg"], borderwidth=0, tabmargins=(12, 8, 12, 0))
-    style.configure("TNotebook.Tab", padding=(16, 7), font=fonts["bold"], background="#e3e8ef",
-                    foreground=c["muted"])
-    style.map("TNotebook.Tab", background=[("selected", c["card"])], foreground=[("selected", c["header"])])
-    style.configure("Status.TFrame", background="#e9edf2")
-    style.configure("Status.TLabel", background="#e9edf2", foreground=c["muted"], font=fonts["small"])
-    style.configure("Horizontal.TProgressbar", background=c["accent"], troughcolor="#d9e1ec",
-                    bordercolor="#d9e1ec", lightcolor=c["accent"], darkcolor=c["accent"])
+    style.configure("Treeview.Heading", background="#f3f0ea", foreground=c["muted"], font=fonts["bold"],
+                    relief="flat", padding=(8, 6), bordercolor=c["border"], lightcolor="#f3f0ea", darkcolor="#f3f0ea")
+    style.map("Treeview", background=[("selected", "#e3e9fb")], foreground=[("selected", c["text"])])
+    style.configure("TNotebook", background=c["bg"], borderwidth=0, tabmargins=(0, 4, 0, 0))
+    style.configure("TNotebook.Tab", padding=(16, 8), font=fonts["bold"], background=c["bg"],
+                    foreground=c["muted"], bordercolor=c["border"], lightcolor=c["bg"])
+    style.map("TNotebook.Tab", background=[("selected", c["card"]), ("active", "#efebe3")],
+              foreground=[("selected", c["accent"])])
+    style.configure("Status.TFrame", background="#efece5")
+    style.configure("Status.TLabel", background="#efece5", foreground=c["muted"], font=fonts["small"])
+    style.configure("Horizontal.TProgressbar", background=c["accent"], troughcolor="#ece8e0",
+                    bordercolor="#ece8e0", lightcolor=c["accent"], darkcolor=c["accent"], thickness=10)
+    style.configure("TEntry", fieldbackground="#ffffff", bordercolor="#d8d2c6", lightcolor="#ffffff")
+    style.configure("TCombobox", fieldbackground="#ffffff", bordercolor="#d8d2c6", lightcolor="#ffffff",
+                    arrowcolor=c["muted"])
+    style.map("TCombobox", fieldbackground=[("readonly", "#ffffff")], selectbackground=[("readonly", "#ffffff")],
+              selectforeground=[("readonly", c["text"])])
+    for check in ("TCheckbutton", "Card.TCheckbutton", "TRadiobutton", "Card.TRadiobutton"):
+        style.configure(check, indicatorbackground="#ffffff", indicatorforeground=c["accent"],
+                        upperbordercolor="#c9c2b4", lowerbordercolor="#c9c2b4")
+        style.map(check, indicatorbackground=[("selected", "#ffffff"), ("pressed", "#eef1fb")])
+    style.configure("TSpinbox", fieldbackground="#ffffff", bordercolor="#d8d2c6", lightcolor="#ffffff",
+                    arrowcolor=c["muted"])
     return fonts
 
 
@@ -844,20 +896,53 @@ class App(tk.Tk):
         self.configure(menu=menubar)
 
     def _build_header(self) -> None:
-        header = ttk.Frame(self, style="Header.TFrame", padding=(22, 14))
-        header.pack(fill="x")
-        # The status pills are packed first so they always get their full width.
-        right = ttk.Frame(header, style="Header.TFrame")
-        right.pack(side="right", anchor="n")
-        self.gmail_pill = ttk.Label(right, text="● Gmail: not connected", style="PillOff.TLabel")
-        self.gmail_pill.pack(anchor="e")
-        self.mode_pill = ttk.Label(right, text="", style="PillDry.TLabel")
-        self.mode_pill.pack(anchor="e", pady=(6, 0))
-        left = ttk.Frame(header, style="Header.TFrame")
-        left.pack(side="left", fill="x", expand=True)
-        ttk.Label(left, text=APP_NAME, style="HeaderTitle.TLabel").pack(anchor="w")
-        ttk.Label(left, text="Company list in → one application per company: letter, PDF, e-mail. "
-                             "Nothing is sent until you tick 'Really send'.", style="HeaderSub.TLabel").pack(anchor="w", pady=(2, 0))
+        """Navy sidebar: name, the four pages, Gmail and mode at the bottom."""
+        side = ttk.Frame(self, style="Side.TFrame", width=236)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        brand = ttk.Frame(side, style="Side.TFrame", padding=(20, 22, 20, 18))
+        brand.pack(fill="x")
+        mark = ttk.Frame(brand, style="SideAmber.TFrame", width=10, height=26)
+        mark.pack(side="left", padx=(0, 10))
+        mark.pack_propagate(False)
+        names = ttk.Frame(brand, style="Side.TFrame")
+        names.pack(side="left")
+        ttk.Label(names, text="Bewerbung", style="SideBrand.TLabel").pack(anchor="w")
+        ttk.Label(names, text="letter · PDF · e-mail", style="SideMuted.TLabel").pack(anchor="w")
+        self._nav_frame = ttk.Frame(side, style="Side.TFrame", padding=(10, 6))
+        self._nav_frame.pack(fill="x")
+        bottom = ttk.Frame(side, style="Side.TFrame", padding=(18, 12, 18, 18))
+        bottom.pack(side="bottom", fill="x")
+        self.gmail_pill = ttk.Label(bottom, text="● Gmail: not connected", style="PillOff.TLabel")
+        self.gmail_pill.pack(fill="x")
+        self.mode_pill = ttk.Label(bottom, text="", style="PillDry.TLabel")
+        self.mode_pill.pack(fill="x", pady=(8, 0))
+        ttk.Label(bottom, text=f"{APP_NAME} {APP_VERSION}", style="SideMuted.TLabel").pack(anchor="w", pady=(12, 0))
+
+    PAGES = (("start_tab", "Apply", "Company list in → one application per company: letter, PDF, e-mail."),
+             ("bereiche_tab", "Bereiche", "Letter text, base PDF and signature for each job you apply for."),
+             ("history_tab", "History", "Everything that was attached or sent."),
+             ("more_tab", "More", "Single PDF → draft, a folder of PDFs, run details and the activity log."))
+
+    def _build_nav(self) -> None:
+        self._nav_buttons = {}
+        for attr, title, _sub in self.PAGES:
+            frame = getattr(self, attr)
+            button = ttk.Button(self._nav_frame, text=title, style="Nav.TButton",
+                                command=lambda f=frame: self.show_tab(f))
+            button.pack(fill="x", pady=1)
+            self._nav_buttons[str(frame)] = button
+        self.notebook.bind("<<NotebookTabChanged>>", lambda _e: self._nav_sync(), add="+")
+        self._nav_sync()
+
+    def _nav_sync(self) -> None:
+        current = self.notebook.select()
+        for key, button in self._nav_buttons.items():
+            button.configure(style="NavOn.TButton" if key == current else "Nav.TButton")
+        for attr, title, sub in self.PAGES:
+            if str(getattr(self, attr)) == current:
+                self.page_title.configure(text=title)
+                self.page_sub.configure(text=sub)
 
     def show_tab(self, frame: ttk.Frame) -> None:
         """Bring any tab to the front (also the ones under "More")."""
@@ -867,14 +952,25 @@ class App(tk.Tk):
         else:
             self.notebook.select(frame)
 
-    def _card(self, parent: tk.Misc, title: str) -> ttk.Labelframe:
-        return ttk.Labelframe(parent, text=title, style="Card.TLabelframe")
+    def _card(self, parent: tk.Misc, title: str) -> ttk.Frame:
+        """White card with a 1px border and its title inside."""
+        card = ttk.Frame(parent, style="CardBox.TFrame", padding=(16, 40, 16, 14))
+        label = ttk.Label(card, text=title, style="CardTitle.TLabel")
+        label.place(x=-1, y=-29)          # coordinates start inside the padding
+        card.after_idle(label.lift)
+        return card
 
     def _build_body(self) -> None:
         # Four main tabs; the older single-PDF / PDF-folder tools and the log
         # are under "More".
-        self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill="both", expand=True, padx=14, pady=(10, 0))
+        head = ttk.Frame(self, padding=(26, 20, 26, 4))
+        head.pack(fill="x")
+        self.page_title = ttk.Label(head, style="PageTitle.TLabel")
+        self.page_title.pack(anchor="w")
+        self.page_sub = ttk.Label(head, style="PageSub.TLabel")
+        self.page_sub.pack(anchor="w", pady=(2, 0))
+        self.notebook = ttk.Notebook(self, style="Side.TNotebook")
+        self.notebook.pack(fill="both", expand=True, padx=20, pady=(4, 0))
         self.start_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.bereiche_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.history_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
@@ -899,7 +995,26 @@ class App(tk.Tk):
         self._build_bereiche_tab(self.bereiche_tab)
         self._build_start_tab(self.start_tab)
         self.notebook.select(self.start_tab)
+        self._build_nav()
+        self._polish_tk_widgets(self)
         self.after(1500, self._bereiche_auto_import)
+
+    def _polish_tk_widgets(self, widget: tk.Misc) -> None:
+        """Plain Tk text boxes and lists get the same soft look as the rest."""
+        c = COLORS
+        for child in widget.winfo_children():
+            try:
+                if isinstance(child, (tk.Text, tk.Listbox)):
+                    child.configure(relief="flat", borderwidth=0, highlightthickness=1,
+                                    highlightbackground=c["border"], highlightcolor=c["accent"],
+                                    selectbackground="#e3e9fb", selectforeground=c["text"])
+                    if isinstance(child, tk.Text):
+                        child.configure(padx=10, pady=8)
+                    else:
+                        child.configure(activestyle="none")
+            except tk.TclError:
+                pass
+            self._polish_tk_widgets(child)
 
     # ------------------------------------------------------------------
     # Bulk mode: thousands of PDFs, one by one
@@ -978,7 +1093,7 @@ class App(tk.Tk):
         self.bulk_state_label.grid(row=3, column=0, sticky="w", pady=(4, 0))
         self.bulk_now = ttk.Label(progress, style="Card.TLabel")
         self.bulk_now.grid(row=4, column=0, sticky="w")
-        self.bulk_speed = ttk.Label(progress, style="Card.TLabel", foreground="#5f6b7a")
+        self.bulk_speed = ttk.Label(progress, style="Card.TLabel", foreground=COLORS["muted"])
         self.bulk_speed.grid(row=5, column=0, sticky="w")
 
         table_card = self._card(tab, "Results (newest first)")
@@ -1008,7 +1123,7 @@ class App(tk.Tk):
         tab.columnconfigure(0, weight=5, uniform="apply")
         tab.columnconfigure(1, weight=6, uniform="apply")
         tab.rowconfigure(1, weight=1)
-        self.start_next = ttk.Label(tab, style="Card.TLabel", font=self.fonts["section"], padding=(12, 8))
+        self.start_next = ttk.Label(tab, style="Next.TLabel")
         self.start_next.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         left = ttk.Frame(tab)
         left.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
@@ -1033,7 +1148,7 @@ class App(tk.Tk):
         ttk.Button(lst, text="Choose list...", command=self._start_choose_list).grid(row=0, column=0, sticky="w")
         self.start_list_name = ttk.Label(lst, style="Card.TLabel", font=self.fonts.get("bold"))
         self.start_list_name.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        self.start_analysis = ttk.Label(lst, style="Card.TLabel", wraplength=560, justify="left")
+        self.start_analysis = ttk.Label(lst, style="Card.TLabel", wraplength=440, justify="left")
         self.start_analysis.grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Button(lst, text="Excel overview (+ Gmail check)", command=self.bulk_curate).grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -1071,7 +1186,7 @@ class App(tk.Tk):
         ttk.Spinbox(row2, from_=1, to=2000, width=6, textvariable=self.bulk_limit_var,
                     command=self._bulk_save_settings).pack(side="left", padx=(4, 0))
         self.one_per_org_var = tk.BooleanVar(value=bool(self.config_obj.data.get("one_per_organisation", False)))
-        ttk.Checkbutton(options, text="Only one application per organisation (e-mail domain) - off = every address",
+        ttk.Checkbutton(options, text="Only one application per organisation (e-mail domain)",
                         variable=self.one_per_org_var, style="Card.TCheckbutton",
                         command=self._start_one_per_org_toggled).pack(anchor="w", pady=(6, 0))
 
@@ -1103,7 +1218,7 @@ class App(tk.Tk):
         self.start_state = ttk.Label(progress, style="Card.TLabel", font=self.fonts.get("bold"), wraplength=560,
                                      justify="left")
         self.start_state.grid(row=3, column=0, sticky="w", pady=(4, 0))
-        self.start_speed = ttk.Label(progress, style="Card.TLabel", foreground="#5f6b7a", wraplength=560, justify="left")
+        self.start_speed = ttk.Label(progress, style="Card.TLabel", foreground=COLORS["muted"], wraplength=560, justify="left")
         self.start_speed.grid(row=4, column=0, sticky="w")
         results = self._card(right, "Results (newest first)")
         results.grid(row=2, column=0, sticky="nsew", pady=(8, 0))
@@ -2094,8 +2209,8 @@ class App(tk.Tk):
                    command=lambda: open_in_file_manager(self.paths.log_dir)).pack(side="right")
 
     def _build_statusbar(self) -> None:
-        bar = ttk.Frame(self, style="Status.TFrame", padding=(14, 6))
-        bar.pack(fill="x", side="bottom", pady=(10, 0))
+        bar = ttk.Frame(self, style="Status.TFrame", padding=(20, 7))
+        bar.pack(fill="x", side="bottom", pady=(12, 0))
         self.status_label = ttk.Label(bar, text="Ready.", style="Status.TLabel")
         self.status_label.pack(side="left", fill="x", expand=True)
         self.progress = ttk.Progressbar(bar, mode="determinate", length=180, value=0)
