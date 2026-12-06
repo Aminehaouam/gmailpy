@@ -34,7 +34,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { font: 500 14.5px/1.5 var(--body); color: var(--text); background: var(--paper);
+body { overflow-wrap: break-word; font: 500 14.5px/1.5 var(--body); color: var(--text); background: var(--paper);
   display: grid; grid-template-columns: 252px 1fr; overflow: hidden; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -123,7 +123,8 @@ h1 { font: 600 38px/1.08 var(--display); letter-spacing: -.02em; margin: 6px 0 8
 .sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .chip { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; color: var(--text-2); }
-.note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600; }
+.note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+  overflow-wrap: anywhere; min-width: 0; }
 .note.warn { background: var(--amber-wash); color: var(--amber-deep); }
 .note.bad { background: var(--red-wash); color: var(--red); }
 .note.info { background: var(--blue-wash); color: var(--blue-deep); }
@@ -485,7 +486,7 @@ function render() {
       <div class="ls">${b.list ? "List: " + esc(b.list) : "No list yet"}</div></button>`).join("");
   document.querySelectorAll("#tiles .tile").forEach((t) => t.onclick = () => post("/api/bereich/select", {key: t.dataset.key}));
   $("berNote").innerHTML = cur && !cur.ready ? `<div class="note bad">${esc(cur.name)} is not set up yet. <button class="btn ghost small" id="setup">Set it up →</button></div>`
-    : cur && cur.note ? `<div class="note warn">${esc(cur.note)}</div>` : "";
+    : "";
   if ($("setup")) $("setup").onclick = () => { editing = cur.key; show("bereiche"); };
 
   // 4 options
@@ -652,7 +653,7 @@ async function loadBereich(key) {
     <button class="btn" data-kind="${kind}">${s && s.ok ? "Replace …" : "Choose …"}</button></div>`;
   $("editor").innerHTML = `<h2>${esc(d.name)}</h2>
     <div class="status">${d.status.map((s) => `<span class="pill ${s.ok ? "ok" : "no"}">${esc(s.name)}: ${esc(s.value)}</span>`).join("")}</div>
-    ${d.note ? `<div class="note warn" style="margin:-8px 0 16px">${esc(d.note)}</div>` : ""}
+    ${d.note ? `<div class="note info" style="margin:-8px 0 16px" title="${esc(d.note_full || "")}">${esc(d.note)}</div>` : ""}
     <div class="files">${file("basis", "Base PDF", st["base PDF"], "without the Anschreiben")}${file("unterschrift", "Signature", st["signature"], "PNG or JPG")}</div>
     <div class="form">
       <label for="fName">Name in the app</label><input id="fName" value="${esc(d.fields.name)}">

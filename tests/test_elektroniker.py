@@ -339,3 +339,13 @@ def test_version_3_letter_is_updated_without_touching_anything_else(tmp_path):
     assert "wohne in Algerien. Hiermit" in elektro.paragraphs[0] and "Tébessa" not in elektro.paragraphs[0]
     assert elektro.shift == 40 and elektro.gap == 7 and elektro.paragraphs[1:] == data["paragraphs"][1:]
     assert (folder / MIGRATION_MARK).exists()
+
+
+def test_short_cv_note_fits_one_line():
+    from bereiche import short_cv_note
+    note = ("Lebenslauf aus C:\\Users\\Amine Haouam\\Desktop\\bewsystem\\Lebenslauf_Elektroniker_NEU.pdf verwendet. "
+            "ACHTUNG: Lebenslauf_Elektroniker_NEU.pdf und DATA.cvElektro unterscheiden sich (Text auf Seite 1 ist "
+            "anders) - die Datei wird verwendet.")
+    short = short_cv_note(note)
+    assert short == "CV: Lebenslauf_Elektroniker_NEU.pdf is used (it replaces the older CV from the old app)."
+    assert "C:\\" not in short and short_cv_note("") == ""

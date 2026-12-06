@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 from attachment_manager import AttachmentManager
 from bereiche import (ELEKTRO_FACH, LetterTooLong, BereichStore, build_application, curated_paths, guess_bereich,
-                      is_missing)
+                      is_missing, short_cv_note)
 from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
@@ -311,8 +311,9 @@ class Controller:
         status = b.status()
         missing = [STATUS_NAMES.get(k, k) for k, v in status.items() if is_missing(v)]
         note = status.get("lebenslauf", "")
+        short = short_cv_note(note)
         return {"key": b.key, "name": b.name, "ready": not missing, "missing": missing,
-                "note": note if "ACHTUNG" in note else "",
+                "note": short, "note_full": note,
                 "list": Path(self.data.get("bereich_lists", {}).get(b.key, "")).name}
 
     def problems(self) -> list[str]:

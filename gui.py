@@ -1376,8 +1376,7 @@ class App(tk.Tk):
         if b is None:
             state = "choose one"
         elif b.ready:
-            note = b.status().get("lebenslauf", "")
-            state = "✔ ready" + ("   ⚠ " + note if "ACHTUNG" in note else "")
+            state = "✔ ready"
         else:
             missing = [k for k, v in b.status().items() if is_missing(v)]
             state = "✖ not set up: " + ", ".join({"basis": "base PDF", "unterschrift": "signature",
@@ -1443,7 +1442,8 @@ class App(tk.Tk):
         right = self._card(tab, "Selected Bereich")
         right.grid(row=0, column=1, sticky="nsew")
         right.columnconfigure(1, weight=1)
-        self.bereich_status = ttk.Label(right, style="Card.TLabel", font=self.fonts.get("bold"))
+        self.bereich_status = ttk.Label(right, style="Card.TLabel", font=self.fonts.get("bold"), wraplength=620,
+                                        justify="left")
         self.bereich_status.grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
         files = ttk.Frame(right, style="Card.TFrame")
         files.grid(row=1, column=0, columnspan=4, sticky="w")
@@ -1506,7 +1506,8 @@ class App(tk.Tk):
         names = {"basis": "Base PDF", "unterschrift": "Signature", "text": "Anschreiben text",
                  "update": "Elektroniker update"}
         self.bereich_status.configure(text=("READY" if b.ready else "NOT READY") + " - " + "   ".join(
-            f"{'✖' if is_missing(v) else '✔'} {names.get(k, k)}: {v}" for k, v in status.items()))
+            f"{'✖' if is_missing(v) else '✔'} {names.get(k, k)}: {v}" for k, v in status.items() if k != "lebenslauf")
+            + (f"\n{b.cv_note()}" if b.cv_note() else ""))
         for key, var in self.bereich_fields.items():
             var.set(getattr(b, key))
         self.bereich_position.set(b.letter_position)

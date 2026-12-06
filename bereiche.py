@@ -59,6 +59,21 @@ NEW_APP = "Bewerbungs_App_neu.html"
 CV_FILE = "Lebenslauf_Elektroniker_NEU.pdf"   # the Elektroniker CV; wins over DATA.cvElektro
 CV_NOTE = ".lebenslauf_hinweis.txt"
 
+
+def short_cv_note(note: str) -> str:
+    """'Lebenslauf aus C:\\...\\X.pdf verwendet. ACHTUNG: ...' -> 'CV: X.pdf is used ...' (one short line)."""
+    note = (note or "").strip()
+    if not note:
+        return ""
+    match = re.search(r"Lebenslauf aus (.+?\.pdf) verwendet", note, re.IGNORECASE)
+    if not match:
+        return "CV: replaced during the Elektroniker update."
+    name = re.split(r"[\\/]", match.group(1))[-1]
+    if "unterscheiden sich" in note or "ersetzt" in note:
+        return f"CV: {name} is used (it replaces the older CV from the old app)."
+    return f"CV: {name} is used."
+
+
 ELEKTRO_FACH = ["Energie- und Gebäudetechnik", "Betriebstechnik", "Automatisierungstechnik",
                 "Automatisierungs- und Systemtechnik", "Geräte und Systeme", "Maschinen und Antriebstechnik",
                 "Gebäudesystemintegration", "Gebäude- und Infrastruktursysteme", "Informations- und Systemtechnik"]
@@ -122,6 +137,10 @@ class Bereich:
             if note.exists():
                 result["lebenslauf"] = note.read_text(encoding="utf-8")[:300]
         return result
+
+    def cv_note(self) -> str:
+        """The CV message of the Elektroniker update, short enough for one line ('' = none)."""
+        return short_cv_note(self.status().get("lebenslauf", ""))
 
     @property
     def ready(self) -> bool:
