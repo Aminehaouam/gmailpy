@@ -12,7 +12,8 @@ on Windows they run directly). Expected: all tests pass.
    - Tabs (1.10): *▶ Apply* (whole workflow on one page: steps 1–4 left,
      5 Go + progress + results right), *Bereiche*, *History*, *More*
      (single PDF → draft, folder of PDFs / run details, activity log).
-   - Run from CSV (`pflege_csv.py`): input is the CSV of the finder app.
+   - Run from CSV (`pflege_csv.py`): input is the CSV of the finder app
+     (Maps finder format, or the Job Finder export - mapped in `from_job_finder`).
      Company choice A–D; every address with an e-mail is a target (only the
      same address twice is merged); Gmail "Sent" check per address. Option
      "one application per organisation" (off by default) = per e-mail domain.

@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
-from pflege_csv import ALREADY, CsvRunner, check_pdf, mail_body, pdf_path, select_companies  # noqa: E402
+from pflege_csv import ALREADY, CsvRunner, check_pdf, mail_body, pdf_path, read_csv, select_companies  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -253,3 +253,36 @@ def test_curation_without_gmail():
     from pflege_csv import curate
     curation = curate(rows(), sent_check=None)
     assert not curation.gmail_checked and curation.companies
+
+
+def test_job_finder_export_is_read_directly(tmp_path):
+    """The CSV exported by the Ausbildung Job Finder (German columns) works
+    as a company list: every ad with an e-mail is a target."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "jobfinder"))
+    from ba_parser import Job
+    from jobfinder_db import JobStore
+    store = JobStore(tmp_path / "jobs.db")
+    store.save(Job("1", "Ausbildung Elektroniker/in für Betriebstechnik 2027", "Elektroniker/in", "Betriebstechnik",
+                   "Elektro Muster GmbH", street="Hauptstr. 5", plz="70173", ort="Stuttgart", start="2027-09-01",
+                   emails=["info@muster.de", "bewerbung@muster.de"], recommended_email="bewerbung@muster.de",
+                   contact_person="Frau Dr. Lisa Schmidt", contact_position="Ausbildungsleitung",
+                   contact_status="ok"))
+    store.save(Job("2", "Ausbildung Elektroniker/in", "Elektroniker/in", "", "Ohne Mail AG", contact_status="none"))
+    store.save(Job("3", "Elektroniker/in (Job)", "Elektroniker/in", "", "Zweite Anzeige GmbH",
+                   emails=["Jobs@Zweite.de"], contact_status="ok"))
+    export = tmp_path / "elektroniker_jobs_2026-12-06.csv"
+    store.export_csv(export)
+    rows = read_csv(export)
+    companies, reasons = select_companies(rows)
+    by_name = {c.name: c for c in companies}
+    assert set(by_name) == {"Elektro Muster GmbH", "Zweite Anzeige GmbH"}
+    c = by_name["Elektro Muster GmbH"]
+    assert c.email == "bewerbung@muster.de" and c.priority == "A"
+    assert (c.street, c.city) == ("Hauptstr. 5", "70173 Stuttgart") and c.beginn == "2027"
+    assert c.anrede == "Sehr geehrte Frau Schmidt," and c.line2 == "z. Hd. Frau Dr. Lisa Schmidt | Ausbildungsleitung"
+    assert by_name["Zweite Anzeige GmbH"].email == "jobs@zweite.de"
+    assert list(reasons.values()) == [["Ohne Mail AG"]]
+    from bereiche import fach_of
+    assert fach_of(next(r for r in rows if r["name"] == "Elektro Muster GmbH")) == "Betriebstechnik"

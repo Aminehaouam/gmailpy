@@ -406,6 +406,12 @@ list's name points to another Bereich than *Apply as*, the Apply page shows a
 warning and curating or starting asks first. Companies already sent to are skipped, so running the same list
 again simply continues.
 
+Lists from the **Ausbildung Job Finder** (its *Export* CSV with German
+columns: Firma, E-Mail, Empfohlene E-Mail, Ansprechpartner, Straße, PLZ, Ort,
+Stellentitel, Beginn …) are read directly: every ad with an e-mail becomes an
+application (priority A) to the recommended address, with the
+Ansprechpartner in the salutation.
+
 **Elektroniker Job** is a second Elektroniker Bereich for job lists (the
 finder's *Elektroniker Job* search, files like `elektroniker_jobs_….csv`), with
 its own base PDF, signature and letter (set it up in *Bereiche*). A

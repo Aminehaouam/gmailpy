@@ -117,7 +117,35 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     header = text.split("\n", 1)[0]
     delimiter = max(";,\t", key=header.count)
     rows = csv.DictReader(io.StringIO(text), delimiter=delimiter)
-    return [{(k or "").strip().lower(): (v or "").strip() for k, v in row.items()} for row in rows]
+    result = [{(k or "").strip().lower(): (v or "").strip() for k, v in row.items()} for row in rows]
+    if result and "firma" in result[0] and "name" not in result[0]:
+        result = [from_job_finder(row) for row in result]
+    return result
+
+
+def from_job_finder(row: dict[str, str]) -> dict[str, str]:
+    """A row of the Ausbildung Job Finder export (German columns) in the
+    form of the company lists: every row is a job ad (priority A)."""
+    found = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", " ".join(
+        row.get(k, "") for k in ("empfohlene e-mail", "e-mail", "e-mails auf website")))
+    emails = list(dict.fromkeys(e.strip(".").lower() for e in found))
+    person, position = row.get("ansprechpartner", ""), row.get("position", "")
+    place = " ".join(x for x in (row.get("plz", ""), row.get("ort", "")) if x)
+    year = re.search(r"20\d\d", row.get("beginn", ""))
+    return {
+        "name": row.get("firma", ""),
+        "email": emails[0] if emails else "",
+        "other_emails": " | ".join(emails[1:]),
+        "contact": f"{person} ({position})" if person and position else person,
+        "address": f"{row.get('straße', '')}, {place}" if row.get("straße") and place else place,
+        "ad_title": row.get("stellentitel", "") or row.get("ausbildungsberuf", "") or "Stellenanzeige",
+        "ad_url": row.get("link zur stelle", ""),
+        "ad_start": year.group(0) if year else "",
+        "website": row.get("firmenwebsite", ""),
+        "specialty": row.get("fachrichtung", ""),
+        "evidence_text": row.get("stellenbeschreibung", ""),
+        "type": row.get("ausbildungsberuf", ""),
+    }
 
 
 # --------------------------------------------------------------------------
