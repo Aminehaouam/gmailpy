@@ -645,10 +645,37 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     app.bulk_curate()
     assert _pump(app, lambda: "Curated:" in app.bulk_state_label.cget("text") or "failed" in app.bulk_state_label.cget("text"))
     assert "Gmail 'Sent' checked" in app.bulk_state_label.cget("text")
-    assert (tmp_path / "rohliste_kuratiert.xlsx").exists()
-    assert app.bulk_csv_var.get().endswith("rohliste_kuratiert.csv") and app.bulk_source_var.get() == "csv"
-    curated = (tmp_path / "rohliste_kuratiert.csv").read_text(encoding="utf-8-sig")
+    assert (tmp_path / "rohliste_Pflegefachmann_kuratiert.xlsx").exists()
+    assert app.bulk_csv_var.get().endswith("rohliste_Pflegefachmann_kuratiert.csv") and app.bulk_source_var.get() == "csv"
+    curated = (tmp_path / "rohliste_Pflegefachmann_kuratiert.csv").read_text(encoding="utf-8-sig")
     assert "info@klinikum-nord.de" not in curated and "haus-b@klinikum-nord.de" in curated
+
+
+def test_curated_files_are_named_per_bereich(make_app, tmp_path):
+    app, script = make_app()
+    pflege, elektro = app.bereiche.get("pflege"), app.bereiche.get("elektroniker")
+    job = app.bereiche.get("elektroniker_job")
+    raw = tmp_path / "liste.csv"
+    assert app._curated_paths(raw, pflege)[1].name == "liste_Pflegefachmann_kuratiert.csv"
+    assert app._curated_paths(raw, elektro)[1].name == "liste_Elektroniker_kuratiert.csv"
+    assert app._curated_paths(raw, job)[1].name == "liste_Elektroniker_Job_kuratiert.csv"
+    again = tmp_path / "liste_Elektroniker_kuratiert.csv"                     # curating a curated list again
+    assert app._curated_paths(again, elektro)[1].name == "liste_Elektroniker_kuratiert.csv"
+    assert app._curated_paths(tmp_path / "liste_kuratiert.csv", pflege)[1].name == "liste_Pflegefachmann_kuratiert.csv"
+    assert app._bereich_from_name("pflege_ausbildung_Elektroniker_kuratiert.csv").key == "elektroniker"
+    assert app._bereich_from_name("x_Elektroniker_Job_kuratiert.csv").key == "elektroniker_job"
+
+
+def test_list_of_another_bereich_needs_a_yes(make_app, tmp_path):
+    app, script = make_app()
+    csv_file = tmp_path / "pflege_ausbildung_2026-12-01.csv"
+    csv_file.write_text("name;email\n", encoding="utf-8")
+    app.bulk_bereich_var.set("Elektroniker")
+    app.bulk_csv_var.set(str(csv_file))
+    script.answer_yes = False
+    app.bulk_curate()
+    assert not list(tmp_path.glob("*_kuratiert.*"))                           # stopped, nothing written
+    assert any("looks like a Pflegefachmann list" in q for q in script.questions)
 
 
 def test_elektroniker_run_shows_specialties_first(make_app, backend, tmp_path, monkeypatch):

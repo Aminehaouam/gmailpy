@@ -399,7 +399,11 @@ The line at the top always says what to do next.
 
 Each Bereich remembers its own last list: switch *Apply as* from
 Pflegefachmann to Elektroniker and the Elektroniker list is loaded again
-(and back). Companies already sent to are skipped, so running the same list
+(and back). Curated files carry the Bereich in their name
+(`liste_Pflegefachmann_kuratiert.xlsx`, `liste_Elektroniker_kuratiert.xlsx`,
+…), so curating for one Bereich never replaces another one's file. If the
+list's name points to another Bereich than *Apply as*, the Apply page shows a
+warning and curating or starting asks first. Companies already sent to are skipped, so running the same list
 again simply continues.
 
 **Elektroniker Job** is a second Elektroniker Bereich for job lists (the

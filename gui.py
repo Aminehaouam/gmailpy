@@ -1171,6 +1171,9 @@ class App(tk.Tk):
     def _bereich_from_name(self, filename: str):
         name = filename.lower()
         bereiche = self.bereiche.all()
+        for b in sorted(bereiche, key=lambda b: -len(b.file_word)):     # our own curated files say it exactly
+            if f"_{b.file_word.lower()}_kuratiert" in name:
+                return b
         if "elektro" in name and re.search(r"(?<![a-z])jobs?(?![a-z])", name.replace("_", " ").replace("-", " ")):
             job = next((b for b in bereiche if b.key == "elektroniker_job"), None)
             if job is not None:
@@ -1230,6 +1233,9 @@ class App(tk.Tk):
                 if bereich.specialty_mode == "elektro":
                     known = sum(1 for c in chosen if c.fach)
                     text += f"\nSpecialty recognised for {known}, neutral letter for {len(chosen) - known} - you can change it before the start."
+                guess = self._bereich_from_name(path.name)
+                if guess is not None and guess.key != bereich.key:
+                    text = f"⚠ This looks like a {guess.name} list, but 'Apply as' is {bereich.name}.\n" + text
                 self._start_analysis_text = text
             self._start_refresh()
 
@@ -1312,6 +1318,8 @@ class App(tk.Tk):
     def _start_go(self) -> None:
         if self._start_problems():
             self._start_refresh()
+            return
+        if not self._list_fits(Path(self.bulk_csv_var.get()), self._bulk_bereich()):
             return
         self.bulk_source_var.set("csv")
         self.start_tree.delete(*self.start_tree.get_children())
@@ -1506,6 +1514,27 @@ class App(tk.Tk):
 
         self.worker.submit(store.auto_import, done)
 
+    def _curated_paths(self, csv_path: Path, bereich) -> tuple[Path, Path]:
+        """<list>_<Bereich>_kuratiert.xlsx/.csv next to the list - one pair per
+        Bereich, so curating for Elektroniker never replaces the Pflege file."""
+        stem = re.sub(r"_kuratiert$", "", csv_path.stem, flags=re.IGNORECASE)
+        for b in sorted(self.bereiche.all(), key=lambda b: -len(b.file_word)):
+            if stem.lower().endswith("_" + b.file_word.lower()):
+                stem = stem[:-len(b.file_word) - 1]
+                break
+        base = f"{stem}_{bereich.file_word}_kuratiert"
+        return csv_path.with_name(base + ".xlsx"), csv_path.with_name(base + ".csv")
+
+    def _list_fits(self, csv_path: Path, bereich) -> bool:
+        """False (after asking) when the file name says it is a list of
+        another Bereich than the one chosen in "Apply as"."""
+        guess = self._bereich_from_name(csv_path.name)
+        if guess is None or bereich is None or guess.key == bereich.key:
+            return True
+        return self.ask_yes_no(
+            f"The list '{csv_path.name}' looks like a {guess.name} list, but 'Apply as' is {bereich.name}.\n\n"
+            f"Use it for {bereich.name} anyway?", title="Check the list", warning=True)
+
     def bulk_curate(self) -> None:
         """Smart curation of a raw company list -> <name>_kuratiert.xlsx and
         .csv next to it (with a Gmail "Sent" check per organisation when
@@ -1515,6 +1544,11 @@ class App(tk.Tk):
         csv_path, bereich = Path(self.bulk_csv_var.get()), self._bulk_bereich()
         if not csv_path.is_file():
             self.show_warning("Choose the raw company list (CSV) first.")
+            return
+        if bereich is None:
+            self.show_warning("Choose what you apply as (step 3) first.")
+            return
+        if not self._list_fits(csv_path, bereich):
             return
         gmail = self.gmail
         stop = {"flag": False}
@@ -1529,8 +1563,7 @@ class App(tk.Tk):
             curation = curate(rows, sent, check, bereich=bereich, one_per_org=bool(self.config_obj.data.get(
                 "one_per_organisation", False)), stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
                 self._bulk_set_reason, f"Curating: checking Gmail 'Sent' {self._n(n)} / {self._n(total)} ..."))
-            stem = csv_path.stem.replace("_kuratiert", "")
-            xlsx, out_csv = csv_path.with_name(f"{stem}_kuratiert.xlsx"), csv_path.with_name(f"{stem}_kuratiert.csv")
+            xlsx, out_csv = self._curated_paths(csv_path, bereich)
             write_workbook(curation, xlsx)
             write_curated_csv(curation, out_csv)
             return curation, xlsx, out_csv
