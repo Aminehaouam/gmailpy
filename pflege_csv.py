@@ -181,20 +181,26 @@ def _salutation(contact: str) -> tuple[str, str]:
     return anrede, line2
 
 
-DUPLICATE = "doppelt (gleiche Organisation - eine Bewerbung an die beste Adresse)"
+DUPLICATE = "doppelt (gleiche E-Mail-Adresse / Organisation - eine Bewerbung an die beste Adresse)"
 
 
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                      row_reasons: dict[int, str] | None = None, core_types: str | None = None,
-                     exclude: str | None = None, exclude_ad_title: bool = False
-                     ) -> tuple[list[Company], dict[str, list[str]]]:
+                     exclude: str | None = None, exclude_ad_title: bool = False,
+                     one_per_org: bool = False) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
     ones by reason (row_reasons: original row position -> reason).
-    core_types / exclude: the Bereich's rules (default: Pflege)."""
+    core_types / exclude: the Bereich's rules (default: Pflege).
+
+    Never misses a company with an e-mail address: only the SAME address is
+    merged, and "already applied" means this address got an application.
+    one_per_org=True: one application per organisation (e-mail domain)
+    instead - branches with own addresses are then merged too."""
     row_reasons = {} if row_reasons is None else row_reasons
     core = re.compile(core_types, re.I) if core_types is not None else CORE_TYPES
     never = re.compile(exclude, re.I) if exclude else (NOT_CARE if exclude is None else None)
-    sent_keys = {domain_key(s) for s in sent if s} | {s.lower() for s in sent if s}
+    sent_exact = {s.strip().lower() for s in sent if s and "@" in s}
+    sent_keys = sent_exact | ({domain_key(s) for s in sent_exact} if one_per_org else set())
     skipped: dict[str, list[str]] = {}
     best: dict[str, Company] = {}
 
@@ -215,7 +221,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         main = (row.get("email") or "").lower().strip()
         ranked = sorted(emails, key=_rank_address)
         chosen = main if main in emails and _rank_address(main) < 100 else ranked[0]
-        if any(domain_key(e) in sent_keys or e in sent_keys for e in emails):
+        if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
             skip("schon beworben", row)
             continue
         priority, why = _priority(row, chosen == main, core)
@@ -229,7 +235,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
             other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
             ort=address.group(3) if address else "")
-        key = domain_key(chosen)
+        key = domain_key(chosen) if one_per_org else chosen
         current = best.get(key)
         if current is None or (company.priority, -company.score, _rank_address(chosen)) < \
                 (current.priority, -current.score, _rank_address(current.email)):
@@ -263,7 +269,7 @@ GMAIL_SENT = "schon beworben (laut Gmail 'Gesendet')"
 
 def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Callable[[str], bool] | None = None,
            progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None,
-           bereich: Any = None) -> Curation:
+           bereich: Any = None, one_per_org: bool = False) -> Curation:
     """Smart curation of a raw company list: the broad choice of
     select_companies, plus (if sent_check is given) a search of Gmail "Sent"
     for every chosen organisation - companies already written to outside the
@@ -271,7 +277,7 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
     row_reasons: dict[int, str] = {}
     rules = ({"core_types": bereich.core_types, "exclude": bereich.exclude,
               "exclude_ad_title": bereich.exclude_ad_title} if bereich is not None else {})
-    companies, _skipped = select_companies(rows, sent, row_reasons, **rules)
+    companies, _skipped = select_companies(rows, sent, row_reasons, one_per_org=one_per_org, **rules)
     checked = False
     if sent_check is not None:
         kept = []
@@ -281,7 +287,7 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
                 break
             if progress:
                 progress(n, len(companies))
-            if sent_check(domain_key(company.email)):
+            if sent_check(domain_key(company.email) if one_per_org else company.email):
                 row_reasons[company.row_index] = GMAIL_SENT
             else:
                 kept.append(company)
@@ -450,11 +456,13 @@ class CsvRunner:
 
     def __init__(self, gmail, db, settings: dict[str, Any], csv_path: Path, bereich: Any,
                  priorities: Iterable[str] = PRIORITIES, clock: Callable[[], float] = time.time,
-                 sent: Iterable[str] = (), fach_overrides: dict[str, str] | None = None):
+                 sent: Iterable[str] = (), fach_overrides: dict[str, str] | None = None,
+                 one_per_org: bool = False):
         from attachment_manager import AttachmentManager
         self.gmail, self.db, self.settings, self.clock = gmail, db, settings, clock
         self.csv_path, self.bereich, self.sent = Path(csv_path), bereich, list(sent)
         self.fach_overrides = dict(fach_overrides or {})      # e-mail -> specialty ("" = neutral)
+        self.one_per_org = one_per_org
         self.priorities = set(priorities)
         self.manager = AttachmentManager(gmail, db)
         self.items: list[CsvItem] = []
@@ -476,7 +484,7 @@ class CsvRunner:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         companies, self.skipped_at_start = select_companies(
             read_csv(self.csv_path), self.sent, core_types=self.bereich.core_types, exclude=self.bereich.exclude,
-            exclude_ad_title=self.bereich.exclude_ad_title)
+            exclude_ad_title=self.bereich.exclude_ad_title, one_per_org=self.one_per_org)
         for company in companies:
             if company.email in self.fach_overrides:
                 company.fach = self.fach_overrides[company.email]
@@ -574,8 +582,9 @@ class CsvRunner:
         if self.db.sent_to_address(company.email):
             return self._skip(item, ALREADY, "laut Verlauf dieser App schon gesendet")
         try:
-            if self.gmail.sent_to(domain_key(company.email)):
-                return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {domain_key(company.email)}")
+            target = domain_key(company.email) if self.one_per_org else company.email
+            if self.gmail.sent_to(target):
+                return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {target}")
         except GmailAuthError as exc:
             return StepResult(item, retry_same=True, stop_reason=f"Gmail-Anmeldung: {exc}", auth_problem=True)
         except GmailNetworkError as exc:

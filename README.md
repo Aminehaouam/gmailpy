@@ -329,12 +329,12 @@ first (for example if the draft for the newest PDF does not exist yet).
 > Tip: close the draft in Gmail (browser or phone) before attaching.
 > Otherwise Gmail's autosave of the open draft could overwrite the change.
 
-### Bulk mode: thousands of PDFs and drafts (tab "Bulk (many PDFs)")
+### Bulk mode: thousands of PDFs and drafts (tab "More → Run details / folder of PDFs")
 
 For a folder with many application PDFs and many drafts already written:
 
 1. Connect Gmail, untick *Dry-run mode* (with dry-run on, the run only
-   shows what it would do), open the tab **Bulk (many PDFs)**, click **▶ Start**.
+   shows what it would do), open **More → Run details / folder of PDFs**, choose *Folder of PDFs*, click **▶ Start**.
 2. The app reads the folder (every PDF not sent yet, oldest first) and loads
    all drafts once (progress shown; a few minutes for thousands of drafts).
 3. Then it goes **one PDF at a time**: finds the one draft that clearly
@@ -377,15 +377,25 @@ files automatically*) from `Bewerbungs_App.html` or a
 Downloads or Documents. Nothing personal is part of the program; the fonts
 (Carlito, SIL Open Font License) are included.
 
-### Start page (first tab)
+### Apply page (first tab, 1.10)
 
-The **▶ Start** tab is the whole workflow in four steps: 1 Gmail, 2 what you
-apply for (each Bereich with ✔ ready / ✖ what is missing and a *Set up*
-button), 3 company list (*Check list (Excel)* curates it), 4 Go. The line at
-the top always says what to do next. *Really send e-mails* is off by default
-(test run: PDFs are built, nothing is sent) and asks before it turns on.
-Progress, Pause and Stop are on the same page; *Details / results* opens the
-Bulk tab.
+The app has four tabs: **▶ Apply**, **Bereiche (letters & files)**,
+**History** and **More** (single PDF → draft, folder of PDFs / run details,
+activity log). Everything for a run is on the Apply page:
+
+- left, steps 1–4: **Gmail**, **Company list** (the CSV of the finder app;
+  it is analysed at once: companies, with e-mail, applications A–D, what is
+  left out and why; *Excel overview (+ Gmail check)* writes the curated
+  workbook), **Apply as** (picked from the file name, e.g.
+  `elektro-ausbildung_….csv` → Elektroniker, `pflege…` → Pflegefachmann;
+  shows ✔ ready or what is missing, *Set up / preview*), **Options**
+  (A–D, pause between e-mails, max. per day, one application per
+  organisation – off by default).
+- right: **5 Go** (*Really send e-mails* is off by default and asks before
+  it turns on; Start / Pause / Stop), **Progress** and the live **Results**
+  list with *Save report (CSV)*.
+
+The line at the top always says what to do next.
 
 ### Elektroniker: Anschreiben per specialty
 
@@ -407,8 +417,8 @@ page). Until it has worked, Elektroniker cannot be sent.
 
 ### Run from CSV (Pflegefachmann)
 
-In the **Bulk** tab choose **Company list (CSV)**, the **Bereich** and the
-CSV, tick the priorities and click **▶ Start**. For each company the app builds the Anschreiben and the 6-page
+On the **▶ Apply** page choose the CSV (the Bereich is picked from the file
+name), tick the priorities and click the start button. For each company the app builds the Anschreiben and the 6-page
 PDF (Anschreiben, Lebenslauf, Zeugnisse) like Bewerbungs_App.html (it reads the fonts, CV, certificates,
 signature and sent list embedded in that page), saves it in
 `Bewerbungen\sent_pdfs\` (the folder watcher never looks there), creates the
@@ -416,15 +426,20 @@ Gmail draft, attaches this exact PDF with the verified attach code and
 sends. Pause, Stop, daily limit, pause between e-mails, progress and report
 are those of the Bulk tab; *Dry-run* builds the PDFs and sends nothing.
 
-Company choice is broad – every company with a usable e-mail address:
+Company choice is broad – every company with a usable e-mail address is a
+target (on the real Elektroniker list: 946 with e-mail → 912 applications,
+the rest are the same address twice or Informationselektroniker):
 **A** job ad, **B** training proven on the website, **C** care facility
 (nursing home, hospital, clinic, ambulatory care, rehab), **D** everything
 else with an e-mail. Left out: no e-mail, pharmacies/doctor's practices/
 medical supply stores, companies already applied to (sent list of
 Bewerbungs_App.html, this app's history, and a search of Gmail *Sent* right
-before each e-mail – for the whole organisation), and duplicates (one
-application per organisation, to its best address: bewerbung@, ausbildung@,
-karriere@, personal@ … – never Rettungsdienst/FSJ/press addresses).
+before each e-mail – per address), and the same address twice. Different
+addresses of one organisation (e.g. two clinics of one group) each get an
+application. With *Only one application per organisation* ticked, the app
+sends one per e-mail domain instead, to the best address (bewerbung@,
+ausbildung@, karriere@, personal@ … – never Rettungsdienst/FSJ/press), and
+the Gmail check covers the whole domain.
 `python pflege_csv.py liste.csv Bewerbungs_App.html auswahl.csv` writes the
 chosen list without sending.
 

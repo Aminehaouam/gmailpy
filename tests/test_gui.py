@@ -607,8 +607,8 @@ def test_bulk_tab_runs_a_csv_list(make_app, backend, chimes, tmp_path):
     app.bulk_bereich_var.set("Pflegefachmann")
     app.bulk_start_run()
     assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
-    assert len(backend.sent) == 3 and len(backend.created) == 3
-    assert "Sent: 3" in app.bulk_counts.cget("text")
+    assert len(backend.sent) == 4 and len(backend.created) == 4
+    assert "Sent: 4" in app.bulk_counts.cget("text")
     assert script.errors == script.warnings == []
 
 
@@ -638,7 +638,7 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     import test_pflege_csv as t
     csv_file = tmp_path / "rohliste.csv"
     csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS) + "\n", encoding="utf-8-sig")
-    backend.earlier_sent.append("someone@klinikum-nord.de")
+    backend.earlier_sent.append("info@klinikum-nord.de")
     app, script = make_app()
     connect(app)
     app.bulk_csv_var.set(str(csv_file))
@@ -647,7 +647,8 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     assert "Gmail 'Sent' checked" in app.bulk_state_label.cget("text")
     assert (tmp_path / "rohliste_kuratiert.xlsx").exists()
     assert app.bulk_csv_var.get().endswith("rohliste_kuratiert.csv") and app.bulk_source_var.get() == "csv"
-    assert "Klinikum Nord" not in (tmp_path / "rohliste_kuratiert.csv").read_text(encoding="utf-8-sig")
+    curated = (tmp_path / "rohliste_kuratiert.csv").read_text(encoding="utf-8-sig")
+    assert "info@klinikum-nord.de" not in curated and "haus-b@klinikum-nord.de" in curated
 
 
 def test_elektroniker_run_shows_specialties_first(make_app, backend, tmp_path, monkeypatch):
@@ -700,7 +701,7 @@ def test_specialty_dialog_changes_selected_rows(make_app):
     assert dialog.result == {"a@x.de": "Betriebstechnik", "b@x.de": "Geräte und Systeme"}
 
 
-def test_start_page_guides_step_by_step(make_app, backend, tmp_path):
+def test_start_page_guides_step_by_step(make_app, backend, tmp_path, monkeypatch):
     pytest.importorskip("reportlab")
     import test_pflege_csv as t
     app, script = make_app()
@@ -709,18 +710,22 @@ def test_start_page_guides_step_by_step(make_app, backend, tmp_path):
     assert app.start_next.cget("text") == "Next: Connect Gmail (step 1)."
     assert app.start_go.instate(["disabled"])
     connect(app)
-    app.bulk_bereich_var.set("Pflegefachmann")
+    app._start_refresh()
+    assert app.start_next.cget("text") == "Next: Choose the company list (step 2)."
+    csv_file = tmp_path / "pflege_liste.csv"
+    csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS[:2]) + "\n", encoding="utf-8-sig")
+    import gui
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(csv_file))
+    app._start_choose_list()                                             # Bereich comes from the file name
+    assert app.bulk_bereich_var.get() == "Pflegefachmann"
     app._start_refresh()
     assert "Set up 'Pflegefachmann'" in app.start_next.cget("text")
     pflege = app.bereiche.get("pflege")
     pflege.file("basis").write_bytes(t._pdf(5))
     pflege.file("unterschrift").write_bytes(t._png())
-    app._start_refresh()
-    assert app.start_next.cget("text") == "Next: Choose the company list (step 3)."
-    csv_file = tmp_path / "liste.csv"
-    csv_file.write_text(t.HEADER + "\n" + "\n".join(t.ROWS[:2]) + "\n", encoding="utf-8-sig")
-    app.bulk_csv_var.set(str(csv_file))
-    app._start_refresh()
+    app._start_list_changed()
+    assert _pump(app, lambda: "applications" in app.start_analysis.cget("text"), timeout=10)
+    assert "2 with e-mail" in app.start_analysis.cget("text")
     assert app.start_next.cget("text").startswith("Ready") and not app.start_go.instate(["disabled"])
     assert "test run" in app.start_go.cget("text")                       # dry-run stays on
     script.answer_yes = False
@@ -731,7 +736,10 @@ def test_start_page_guides_step_by_step(make_app, backend, tmp_path):
     app._start_go()
     assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
     assert backend.sent == [] and backend.created == []
-    assert "PDFs done (100 %)" in app.start_progress.cget("text")
+    assert "PDFs done (100 %)" in app.start_progress.cget("text") + app.start_state.cget("text")
+    assert len(app.start_tree.get_children()) == 2                      # results shown on the same page
+    app.show_tab(app.log_tab)
+    assert app.notebook.select() == str(app.more_tab) and app.more_notebook.select() == str(app.log_tab)
 
 
 def test_start_page_shows_why_elektroniker_is_blocked(make_app):

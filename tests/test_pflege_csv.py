@@ -64,11 +64,11 @@ def rows():
 
 
 def test_broad_company_choice():
-    companies, skipped = select_companies(rows(), sent=["bewerbung@schon-beworben.de"])
+    companies, skipped = select_companies(rows(), sent=["info@schon-beworben.de"])
     by_name = {c.name: c for c in companies}
     assert by_name["Seniorenresidenz Anzeige"].priority == "A" and by_name["Seniorenresidenz Anzeige"].beginn == "2028"
     nord = by_name["Klinikum Nord"]
-    assert nord.priority == "B" and "Klinikum Nord Haus B" not in by_name          # one per organisation
+    assert nord.priority == "B" and by_name["Klinikum Nord Haus B"].email == "haus-b@klinikum-nord.de"  # own address
     assert by_name["Pflegeheim Sonne"].priority == "C"
     assert by_name["Pflegeheim Sonne"].anrede == "Sehr geehrte Frau Klein,"
     assert by_name["Pflegeheim Sonne"].line2 == "z. Hd. Frau Petra Klein | Heimleitung"
@@ -77,6 +77,23 @@ def test_broad_company_choice():
     assert "Apotheke am Markt" in skipped["passt nicht zum Beruf"]
     assert "Haus Alt" in skipped["schon beworben"] and "Ohne Mail" in skipped["ohne E-Mail"]
     assert [c.priority for c in companies] == sorted(c.priority for c in companies)
+
+
+def test_every_address_is_a_target_unless_one_per_organisation():
+    data = rows()
+    with_mail = [r for r in data if r["email"] or r["other_emails"] or r["osm_email"]]
+    chosen, skipped = select_companies(data, sent=["bewerbung@schon-beworben.de"])
+    assert "Haus Alt" in {c.name for c in chosen}                                # other address of that org: kept
+    assert len(chosen) == len(with_mail) - len(skipped.get("passt nicht zum Beruf", []))
+    chosen, skipped = select_companies(data, sent=["bewerbung@schon-beworben.de"], one_per_org=True)
+    names = {c.name for c in chosen}
+    assert "Klinikum Nord Haus B" not in names and "Haus Alt" in skipped["schon beworben"]
+
+
+def test_same_address_twice_is_one_application():
+    data = rows() + [dict(rows()[0], name="Pflegeheim Sonne Kopie")]
+    chosen, skipped = select_companies(data)
+    assert [c.email for c in chosen].count("bewerbung@sonne-pflege.de") == 1
 
 
 @pytest.fixture
@@ -115,10 +132,10 @@ def _csv(tmp_path, lines):
 
 def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder, bereich, tmp_path):
     csv_file = _csv(tmp_path, ROWS)
-    backend.earlier_sent.append("someone@residenz-a.de")                        # Gmail "Sent" knows it
+    backend.earlier_sent.append("karriere@residenz-a.de")                       # Gmail "Sent" knows it
     config.data["bulk_delay_seconds"] = 0
     runner = CsvRunner(gmail, db, config.data, csv_file, bereich, priorities="ABCD",
-                       sent=["bewerbung@schon-beworben.de"])
+                       sent=["info@schon-beworben.de"])
     total = runner.scan(folder)
     runner.load_drafts()
     while not runner.done:
@@ -131,7 +148,7 @@ def test_run_from_csv_builds_drafts_and_sends(gmail, db, config, backend, folder
         assert b"Pflegefachmann (m/w/d)" in item["raw"]
     sent_paths = [i.path for i in runner.items if i.state == "sent"]
     assert all(p.parent == folder / "sent_pdfs" / "Pflegefachmann" for p in sent_paths)
-    again = CsvRunner(gmail, db, config.data, csv_file, bereich, sent=["bewerbung@schon-beworben.de"])  # 2nd run: nothing
+    again = CsvRunner(gmail, db, config.data, csv_file, bereich, sent=["info@schon-beworben.de"])  # 2nd run: nothing
     again.scan(folder)
     again.load_drafts()
     while not again.done:
@@ -217,10 +234,10 @@ def test_curation_checks_gmail_and_writes_excel(tmp_path):
 
     def sent_check(key):
         checked.append(key)
-        return key == "klinikum-nord.de"            # written to outside the app
-    curation = curate(data, sent=["bewerbung@schon-beworben.de"], sent_check=sent_check)
+        return key == "info@klinikum-nord.de"       # written to outside the app
+    curation = curate(data, sent=["info@schon-beworben.de"], sent_check=sent_check)
     names = {c.name for c in curation.companies}
-    assert "Klinikum Nord" not in names and curation.gmail_checked
+    assert "Klinikum Nord" not in names and "Klinikum Nord Haus B" in names and curation.gmail_checked
     assert GMAIL_SENT in curation.row_reasons.values()
     assert len(curation.companies) + len(curation.row_reasons) == len(data)     # every row accounted for
     write_workbook(curation, tmp_path / "k.xlsx")

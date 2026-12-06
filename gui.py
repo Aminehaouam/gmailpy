@@ -856,27 +856,41 @@ class App(tk.Tk):
         left = ttk.Frame(header, style="Header.TFrame")
         left.pack(side="left", fill="x", expand=True)
         ttk.Label(left, text=APP_NAME, style="HeaderTitle.TLabel").pack(anchor="w")
-        ttk.Label(left, text="Attaches your newest application PDF to the matching Gmail draft. "
-                             "Sending only if you enable it.", style="HeaderSub.TLabel").pack(anchor="w", pady=(2, 0))
+        ttk.Label(left, text="Company list in → one application per company: letter, PDF, e-mail. "
+                             "Nothing is sent until you tick 'Really send'.", style="HeaderSub.TLabel").pack(anchor="w", pady=(2, 0))
+
+    def show_tab(self, frame: ttk.Frame) -> None:
+        """Bring any tab to the front (also the ones under "More")."""
+        if frame in (self.attach_tab, self.bulk_tab, self.log_tab):
+            self.notebook.select(self.more_tab)
+            self.more_notebook.select(frame)
+        else:
+            self.notebook.select(frame)
 
     def _card(self, parent: tk.Misc, title: str) -> ttk.Labelframe:
         return ttk.Labelframe(parent, text=title, style="Card.TLabelframe")
 
     def _build_body(self) -> None:
+        # Four main tabs; the older single-PDF / PDF-folder tools and the log
+        # are under "More".
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=14, pady=(10, 0))
-        self.attach_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
-        self.history_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
-        self.log_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
-        self.bulk_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
-        self.bereiche_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
         self.start_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
-        self.notebook.add(self.start_tab, text="▶ Start")
-        self.notebook.add(self.attach_tab, text="Attach")
-        self.notebook.add(self.bulk_tab, text="Bulk (many PDFs)")
-        self.notebook.add(self.bereiche_tab, text="Bereiche")
-        self.notebook.add(self.history_tab, text="Processing history")
-        self.notebook.add(self.log_tab, text="Activity log")
+        self.bereiche_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
+        self.history_tab = ttk.Frame(self.notebook, padding=(4, 10, 4, 4))
+        self.more_tab = ttk.Frame(self.notebook, padding=(4, 6, 4, 4))
+        self.notebook.add(self.start_tab, text="  ▶ Apply  ")
+        self.notebook.add(self.bereiche_tab, text="  Bereiche (letters & files)  ")
+        self.notebook.add(self.history_tab, text="  History  ")
+        self.notebook.add(self.more_tab, text="  More  ")
+        self.more_notebook = ttk.Notebook(self.more_tab)
+        self.more_notebook.pack(fill="both", expand=True)
+        self.attach_tab = ttk.Frame(self.more_notebook, padding=(4, 10, 4, 4))
+        self.bulk_tab = ttk.Frame(self.more_notebook, padding=(4, 10, 4, 4))
+        self.log_tab = ttk.Frame(self.more_notebook, padding=(4, 10, 4, 4))
+        self.more_notebook.add(self.attach_tab, text="Single PDF → draft")
+        self.more_notebook.add(self.bulk_tab, text="Run details / folder of PDFs")
+        self.more_notebook.add(self.log_tab, text="Activity log")
         self._build_attach_tab(self.attach_tab)
         self._build_history_tab(self.history_tab)
         self._build_log_tab(self.log_tab)
@@ -985,52 +999,128 @@ class App(tk.Tk):
     # Start page: the whole workflow in four steps, top to bottom
     # ------------------------------------------------------------------
     def _build_start_tab(self, tab: ttk.Frame) -> None:
-        tab.columnconfigure(0, weight=1)
+        """Apply: everything on one page - steps on the left, progress and
+        results on the right."""
+        tab.columnconfigure(0, weight=5, uniform="apply")
+        tab.columnconfigure(1, weight=6, uniform="apply")
+        tab.rowconfigure(1, weight=1)
         self.start_next = ttk.Label(tab, style="Card.TLabel", font=self.fonts["section"], padding=(12, 8))
-        self.start_next.grid(row=0, column=0, sticky="ew")
+        self.start_next.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        left = ttk.Frame(tab)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
+        left.columnconfigure(0, weight=1)
+        right = ttk.Frame(tab)
+        right.grid(row=1, column=1, sticky="nsew")
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(2, weight=1)
+
         # 1 Gmail
-        gmail = self._card(tab, "1   Gmail")
-        gmail.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        gmail = self._card(left, "1   Gmail")
+        gmail.grid(row=0, column=0, sticky="ew")
         self.start_gmail = ttk.Label(gmail, style="Card.TLabel")
         self.start_gmail.pack(side="left")
         self.start_gmail_button = ttk.Button(gmail, text="Connect Gmail", command=lambda: self.connect_gmail(True))
         self.start_gmail_button.pack(side="right")
-        # 2 Bereich
-        bereich = self._card(tab, "2   What do you apply for?")
-        bereich.grid(row=2, column=0, sticky="ew", pady=(8, 0))
-        self.start_bereich_frame = ttk.Frame(bereich, style="Card.TFrame")
-        self.start_bereich_frame.pack(fill="x")
-        # 3 list
-        lst = self._card(tab, "3   Company list")
-        lst.grid(row=3, column=0, sticky="ew", pady=(8, 0))
-        ttk.Button(lst, text="Choose list (CSV)...",
-                   command=lambda: (self._bulk_pick(self.bulk_csv_var, "CSV", "*.csv"), self._start_refresh())).pack(side="left")
-        ttk.Label(lst, textvariable=self.bulk_csv_var, style="Card.TLabel", width=70).pack(side="left", padx=(8, 8))
-        ttk.Button(lst, text="Check list (Excel)", command=self.bulk_curate).pack(side="right")
-        # 4 go
-        go = self._card(tab, "4   Go")
-        go.grid(row=4, column=0, sticky="ew", pady=(8, 0))
-        go.columnconfigure(0, weight=1)
-        row = ttk.Frame(go, style="Card.TFrame")
-        row.grid(row=0, column=0, sticky="ew")
+
+        # 2 list -> analysed at once, Bereich chosen from the file name
+        lst = self._card(left, "2   Company list (CSV from the finder app)")
+        lst.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        lst.columnconfigure(1, weight=1)
+        ttk.Button(lst, text="Choose list...", command=self._start_choose_list).grid(row=0, column=0, sticky="w")
+        self.start_list_name = ttk.Label(lst, style="Card.TLabel", font=self.fonts.get("bold"))
+        self.start_list_name.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        self.start_analysis = ttk.Label(lst, style="Card.TLabel", wraplength=560, justify="left")
+        self.start_analysis.grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Button(lst, text="Excel overview (+ Gmail check)", command=self.bulk_curate).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        # 3 Beruf
+        beruf = self._card(left, "3   Apply as")
+        beruf.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        self.start_bereich_box = ttk.Combobox(beruf, textvariable=self.bulk_bereich_var, state="readonly", width=24,
+                                              values=[b.name for b in self.bereiche.all()])
+        self.start_bereich_box.grid(row=0, column=0, sticky="w")
+        self.start_bereich_box.bind("<<ComboboxSelected>>", lambda _e: self._start_list_changed())
+        self.start_bereich_state = ttk.Label(beruf, style="Card.TLabel", wraplength=540, justify="left")
+        self.start_bereich_state.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Button(beruf, text="Set up / preview", command=lambda: self._start_setup(None)).grid(
+            row=0, column=2, sticky="e", padx=(8, 0))
+        beruf.columnconfigure(1, weight=1)
+        # kept for compatibility (tests / older code): one row per Bereich
+        self.start_bereich_frame = ttk.Frame(beruf, style="Card.TFrame")
+
+        # 4 options
+        options = self._card(left, "4   Options")
+        options.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        row = ttk.Frame(options, style="Card.TFrame")
+        row.pack(fill="x")
+        ttk.Label(row, text="Send to:", style="Card.TLabel").pack(side="left")
+        for prio, text in (("A", "A job ad"), ("B", "B trains"), ("C", "C fitting company"), ("D", "D other")):
+            ttk.Checkbutton(row, text=text, variable=self.bulk_prio_vars[prio], style="Card.TCheckbutton",
+                            command=self._start_list_changed).pack(side="left", padx=(6, 0))
+        row2 = ttk.Frame(options, style="Card.TFrame")
+        row2.pack(fill="x", pady=(6, 0))
+        ttk.Label(row2, text="Pause between e-mails (s):", style="Card.TLabel").pack(side="left")
+        ttk.Spinbox(row2, from_=0, to=600, width=5, textvariable=self.bulk_delay_var,
+                    command=self._bulk_save_settings).pack(side="left", padx=(4, 14))
+        ttk.Label(row2, text="Max. per day:", style="Card.TLabel").pack(side="left")
+        ttk.Spinbox(row2, from_=1, to=2000, width=6, textvariable=self.bulk_limit_var,
+                    command=self._bulk_save_settings).pack(side="left", padx=(4, 0))
+        self.one_per_org_var = tk.BooleanVar(value=bool(self.config_obj.data.get("one_per_organisation", False)))
+        ttk.Checkbutton(options, text="Only one application per organisation (e-mail domain) - off = every address",
+                        variable=self.one_per_org_var, style="Card.TCheckbutton",
+                        command=self._start_one_per_org_toggled).pack(anchor="w", pady=(6, 0))
+
+        # 5 go
+        go = self._card(right, "5   Go")
+        go.grid(row=0, column=0, sticky="ew")
         self.start_really = tk.BooleanVar(value=not self.dry_run_active)
-        ttk.Checkbutton(row, text="Really send e-mails   (off = test run: PDFs are built, nothing is sent)",
+        ttk.Checkbutton(go, text="Really send e-mails   (off = test run: PDFs are built, nothing is sent)",
                         variable=self.start_really, style="Card.TCheckbutton",
-                        command=self._start_really_toggled).pack(side="left")
+                        command=self._start_really_toggled).pack(anchor="w")
         buttons = ttk.Frame(go, style="Card.TFrame")
-        buttons.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        buttons.pack(fill="x", pady=(8, 0))
         self.start_go = ttk.Button(buttons, style="Accent.TButton", command=self._start_go)
         self.start_go.pack(side="left")
-        ttk.Button(buttons, text="⏸ Pause / Continue", command=self.bulk_toggle_pause).pack(side="left", padx=(8, 0))
+        self.start_pause = ttk.Button(buttons, text="⏸ Pause", command=self.bulk_toggle_pause)
+        self.start_pause.pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text="■ Stop", style="Danger.TButton", command=self.bulk_stop_run).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Details / results", command=lambda: self.notebook.select(self.bulk_tab)).pack(
-            side="left", padx=(8, 0))
-        self.start_bar = ttk.Progressbar(go, mode="determinate", maximum=1)
-        self.start_bar.grid(row=2, column=0, sticky="ew", pady=(10, 4))
-        self.start_progress = ttk.Label(go, style="Card.TLabel", font=self.fonts.get("bold"))
-        self.start_progress.grid(row=3, column=0, sticky="w")
-        self.start_bereich_var = self.bulk_bereich_var
-        self._start_refresh()
+
+        # right: progress + results
+        progress = self._card(right, "Progress")
+        progress.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        progress.columnconfigure(0, weight=1)
+        self.start_progress = ttk.Label(progress, style="Card.TLabel", font=self.fonts["section"], text="Not started.")
+        self.start_progress.grid(row=0, column=0, sticky="w")
+        self.start_bar = ttk.Progressbar(progress, mode="determinate", maximum=1)
+        self.start_bar.grid(row=1, column=0, sticky="ew", pady=(6, 4))
+        self.start_counts = ttk.Label(progress, style="Card.TLabel", wraplength=560, justify="left")
+        self.start_counts.grid(row=2, column=0, sticky="w")
+        self.start_state = ttk.Label(progress, style="Card.TLabel", font=self.fonts.get("bold"), wraplength=560,
+                                     justify="left")
+        self.start_state.grid(row=3, column=0, sticky="w", pady=(4, 0))
+        self.start_speed = ttk.Label(progress, style="Card.TLabel", foreground="#5f6b7a", wraplength=560, justify="left")
+        self.start_speed.grid(row=4, column=0, sticky="w")
+        results = self._card(right, "Results (newest first)")
+        results.grid(row=2, column=0, sticky="nsew", pady=(8, 0))
+        results.columnconfigure(0, weight=1)
+        results.rowconfigure(0, weight=1)
+        cols = (("time", "Time", 60), ("company", "Company", 210), ("state", "Result", 110), ("detail", "Details", 260))
+        self.start_tree = ttk.Treeview(results, columns=[c[0] for c in cols], show="headings")
+        for key, title, width in cols:
+            self.start_tree.heading(key, text=title, anchor="w")
+            self.start_tree.column(key, width=width, anchor="w", stretch=key == "detail")
+        self.start_tree.tag_configure("sent", foreground="#166534")
+        self.start_tree.tag_configure("skipped", foreground="#9a3412")
+        scroll = ttk.Scrollbar(results, orient="vertical", command=self.start_tree.yview)
+        self.start_tree.configure(yscrollcommand=scroll.set)
+        self.start_tree.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        ttk.Button(results, text="Save report (CSV)", command=self.bulk_save_report).grid(
+            row=1, column=0, sticky="w", pady=(6, 0))
+
+        self._start_analysis_text = ""
+        self._start_list_changed()
         self.after(1500, self._start_tick)
 
     def _start_tick(self) -> None:
@@ -1039,6 +1129,78 @@ class App(tk.Tk):
                 self._start_refresh()
         finally:
             self.after(1500, self._start_tick)
+
+    def _start_choose_list(self) -> None:
+        name = filedialog.askopenfilename(parent=self, filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        if name:
+            self.bulk_csv_var.set(name)
+            self.config_obj.data["pflege_csv"] = name
+            guess = self._bereich_from_name(Path(name).name)
+            if guess is not None:
+                self.bulk_bereich_var.set(guess.name)
+            self._save_config()
+            self._start_list_changed()
+
+    def _bereich_from_name(self, filename: str):
+        name = filename.lower()
+        for b in self.bereiche.all():
+            words = {b.key, b.file_word.lower(), b.name.lower().split()[0]}
+            if b.key == "elektroniker":
+                words.add("elektro")
+            if b.key == "gastronomie":
+                words |= {"gastro", "hotel"}
+            if any(w and w in name for w in words):
+                return b
+        return None
+
+    def _start_one_per_org_toggled(self) -> None:
+        self.config_obj.data["one_per_organisation"] = bool(self.one_per_org_var.get())
+        self._save_config()
+        self._start_list_changed()
+
+    def _start_list_changed(self) -> None:
+        """Analyse the chosen list at once (no Gmail): how many applications."""
+        path = Path(self.bulk_csv_var.get() or "-")
+        self.start_list_name.configure(text=path.name if path.is_file() else "no list chosen yet")
+        bereich = self._bulk_bereich()
+        if not path.is_file() or bereich is None:
+            self._start_analysis_text = ""
+            self._start_refresh()
+            return
+        sent = self.bereiche.sent_list()
+        priorities = {p for p, var in self.bulk_prio_vars.items() if var.get()}
+        one_per_org = bool(self.one_per_org_var.get())
+
+        def task():
+            rows = read_csv(path)
+            return rows, curate(rows, sent, bereich=bereich, one_per_org=one_per_org)
+
+        def done(future) -> None:
+            if future.exception() is not None:
+                self._start_analysis_text = f"✖ Could not read the list: {future.exception()}"
+            else:
+                rows, cur = future.result()
+                chosen = [c for c in cur.companies if c.priority in priorities]
+                counts = {p: sum(1 for c in chosen if c.priority == p) for p in PRIORITIES}
+                reasons: dict[str, int] = {}
+                for reason in cur.row_reasons.values():
+                    reasons[reason.split(" (")[0]] = reasons.get(reason.split(" (")[0], 0) + 1
+                with_mail = len(rows) - reasons.get("ohne E-Mail", 0)
+                text = (f"{self._n(len(rows))} companies, {self._n(with_mail)} with e-mail  →  "
+                        f"{self._n(len(chosen))} applications  (A {counts['A']} · B {counts['B']} · C {counts['C']} "
+                        f"· D {counts['D']})")
+                left = [f"{n} {k}" for k, n in reasons.items() if k != "ohne E-Mail"]
+                if left:
+                    text += "\nNot included: " + ", ".join(left)
+                if bereich.specialty_mode == "elektro":
+                    known = sum(1 for c in chosen if c.fach)
+                    text += f"\nSpecialty recognised for {known}, neutral letter for {len(chosen) - known} - you can change it before the start."
+                self._start_analysis_text = text
+            self._start_refresh()
+
+        self._start_analysis_text = "Reading the list ..."
+        self.worker.submit(task, done)
+        self._start_refresh()
 
     def _start_really_toggled(self) -> None:
         really = bool(self.start_really.get())
@@ -1057,57 +1219,67 @@ class App(tk.Tk):
         problems = []
         if self.gmail is None:
             problems.append(("Connect Gmail (step 1).", "gmail"))
+        if not Path(self.bulk_csv_var.get() or "-").is_file():
+            problems.append(("Choose the company list (step 2).", "list"))
         b = self._bulk_bereich()
         if b is None:
-            problems.append(("Choose what you apply for (step 2).", "bereich"))
+            problems.append(("Choose what you apply as (step 3).", "bereich"))
         elif not b.ready:
-            problems.append((f"Set up '{b.name}': click 'Set up' in step 2.", "bereich"))
-        if not Path(self.bulk_csv_var.get() or "-").is_file():
-            problems.append(("Choose the company list (step 3).", "list"))
+            problems.append((f"Set up '{b.name}': click 'Set up / preview' (step 3).", "bereich"))
+        if not any(var.get() for var in self.bulk_prio_vars.values()):
+            problems.append(("Tick at least one of A-D (step 4).", "options"))
         return problems
 
     def _start_refresh(self) -> None:
         self.start_gmail.configure(text=(f"✔ Connected: {self.gmail.account_email}" if self.gmail is not None
                                          else "✖ Not connected"))
         self.start_gmail_button.configure(text="Reconnect" if self.gmail is not None else "Connect Gmail")
+        self.start_bereich_box.configure(values=[b.name for b in self.bereiche.all()])
+        b = self._bulk_bereich()
+        if b is None:
+            state = "choose one"
+        elif b.ready:
+            note = b.status().get("lebenslauf", "")
+            state = "✔ ready" + ("   ⚠ " + note if "ACHTUNG" in note else "")
+        else:
+            missing = [k for k, v in b.status().items() if is_missing(v)]
+            state = "✖ not set up: " + ", ".join({"basis": "base PDF", "unterschrift": "signature",
+                                                  "text": "letter text", "update": "Elektroniker update"}.get(k, k)
+                                                 for k in missing)
+        self.start_bereich_state.configure(text=state)
         for child in self.start_bereich_frame.winfo_children():
             child.destroy()
-        for b in self.bereiche.all():
+        for item in self.bereiche.all():               # (hidden) per-Bereich rows, used by tests
             row = ttk.Frame(self.start_bereich_frame, style="Card.TFrame")
-            row.pack(fill="x", pady=1)
-            ttk.Radiobutton(row, text=b.name, value=b.name, variable=self.bulk_bereich_var, style="Card.TRadiobutton",
-                            command=self._start_refresh).pack(side="left")
-            if b.ready:
-                note = b.status().get("lebenslauf", "")
-                text = "✔ ready" + ("   ⚠ " + note if "ACHTUNG" in note else "")
-            else:
-                missing = [k for k, v in b.status().items() if is_missing(v)]
-                text = "✖ not set up: " + ", ".join({"basis": "base PDF", "unterschrift": "signature",
-                                                     "text": "letter text", "update": "Elektroniker update"}.get(k, k)
-                                                    for k in missing)
-            ttk.Label(row, text=text, style="Card.TLabel").pack(side="left", padx=(12, 0))
-            ttk.Button(row, text="Set up", command=lambda key=b.key: self._start_setup(key)).pack(side="right")
+            row.pack()
+            missing = [k for k, v in item.status().items() if is_missing(v)]
+            ttk.Label(row, text="✔ ready" if item.ready else "✖ not set up: " + ", ".join(
+                {"update": "Elektroniker update"}.get(k, k) for k in missing)).pack()
+        self.start_analysis.configure(text=self._start_analysis_text or "Choose the CSV list made by the finder app.")
         problems = self._start_problems()
         running = self._bulk_state in ("loading", "running", "paused")
         if running:
-            self.start_next.configure(text="Running - you can pause or stop below.", style="Card.TLabel")
+            self.start_next.configure(text="Running - pause or stop in step 5. Results appear below it.")
         elif problems:
             self.start_next.configure(text="Next: " + problems[0][0])
         else:
-            self.start_next.configure(text="Ready. Click the big button in step 4.")
+            self.start_next.configure(text="Ready. Click the big button in step 5 (top right).")
         label = "✉ Start sending" if not self.dry_run_active else "▶ Start test run (nothing is sent)"
         self.start_go.configure(text=label)
         self.start_go.state(["disabled"] if problems or running else ["!disabled"])
+        self.start_pause.configure(text="▶ Continue" if self._bulk_state == "paused" else "⏸ Pause")
 
-    def _start_setup(self, key: str) -> None:
-        self.notebook.select(self.bereiche_tab)
-        self._bereich_refresh_list(key)
+    def _start_setup(self, key: str | None) -> None:
+        b = self._bulk_bereich()
+        self.show_tab(self.bereiche_tab)
+        self._bereich_refresh_list(key or (b.key if b else None))
 
     def _start_go(self) -> None:
         if self._start_problems():
             self._start_refresh()
             return
         self.bulk_source_var.set("csv")
+        self.start_tree.delete(*self.start_tree.get_children())
         self.bulk_start_run()
         self._start_refresh()
 
@@ -1319,7 +1491,8 @@ class App(tk.Tk):
             rows = read_csv(csv_path)
             sent = self.bereiche.sent_list()
             check = gmail.sent_to if gmail is not None else None
-            curation = curate(rows, sent, check, bereich=bereich, stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
+            curation = curate(rows, sent, check, bereich=bereich, one_per_org=bool(self.config_obj.data.get(
+                "one_per_organisation", False)), stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
                 self._bulk_set_reason, f"Curating: checking Gmail 'Sent' {self._n(n)} / {self._n(total)} ..."))
             stem = csv_path.stem.replace("_kuratiert", "")
             xlsx, out_csv = csv_path.with_name(f"{stem}_kuratiert.xlsx"), csv_path.with_name(f"{stem}_kuratiert.csv")
@@ -1403,7 +1576,8 @@ class App(tk.Tk):
                 if overrides is None:
                     return                          # cancelled: nothing is started
             runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, bereich, priorities,
-                               sent=self.bereiche.sent_list(), fach_overrides=overrides)
+                               sent=self.bereiche.sent_list(), fach_overrides=overrides,
+                               one_per_org=bool(self.config_obj.data.get("one_per_organisation", False)))
         else:
             runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
         self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"
@@ -1576,6 +1750,12 @@ class App(tk.Tk):
             tag = "sent" if item.state in ("sent", "dry_run") else "skipped"
             self.bulk_tree.insert("", 0, values=(item.finished_at, item.path.name, item.company,
                                                  BULK_STATE_TEXT[item.state], item.detail), tags=(tag,))
+            if hasattr(self, "start_tree"):
+                self.start_tree.insert("", 0, values=(item.finished_at, item.company or item.path.name,
+                                                      BULK_STATE_TEXT[item.state], item.detail), tags=(tag,))
+                extra = self.start_tree.get_children()
+                if len(extra) > 1000:
+                    self.start_tree.delete(*extra[1000:])
             children = self.bulk_tree.get_children()
             if len(children) > 1000:
                 self.bulk_tree.delete(*children[1000:])
@@ -1600,8 +1780,12 @@ class App(tk.Tk):
     def _bulk_refresh(self) -> None:
         self._bulk_refresh_main()
         if hasattr(self, "start_progress"):
-            self.start_progress.configure(text=self.bulk_big.cget("text") + "  -  " + self.bulk_state_label.cget("text"))
+            self.start_progress.configure(text=self.bulk_big.cget("text"))
             self.start_bar.configure(maximum=self.bulk_bar.cget("maximum"), value=self.bulk_bar.cget("value"))
+            self.start_counts.configure(text=self.bulk_counts.cget("text"))
+            self.start_state.configure(text=self.bulk_state_label.cget("text"))
+            self.start_speed.configure(text=self.bulk_speed.cget("text"))
+            self.start_pause.configure(text="▶ Continue" if self._bulk_state == "paused" else "⏸ Pause")
 
     def _bulk_refresh_main(self) -> None:
         runner = self._bulk
@@ -1950,7 +2134,8 @@ class App(tk.Tk):
         except (OSError, ValueError):
             saved = {}
         companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), core_types=bereich.core_types,
-                                        exclude=bereich.exclude, exclude_ad_title=bereich.exclude_ad_title)
+                                        exclude=bereich.exclude, exclude_ad_title=bereich.exclude_ad_title,
+                                        one_per_org=bool(self.config_obj.data.get("one_per_organisation", False)))
         companies = [c for c in companies if c.priority in set(priorities)]
         for c in companies:
             c.detected = c.fach                     # type: ignore[attr-defined]

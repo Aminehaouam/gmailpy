@@ -631,8 +631,12 @@ def detect_fach(*texts: str) -> str:
 
 
 def fach_of(row: dict[str, str]) -> str:
-    """Specialty of a company row: job ad title and specialty columns."""
-    return detect_fach(row.get("ad_title", ""), row.get("fachrichtung", ""), row.get("specialty", ""))
+    """Specialty of a company row from what describes the TRAINING: job ad
+    title, the evidence text (website / ad about the Ausbildung) and specialty
+    columns.  Company name and type are not used (they describe the
+    business).  Several different specialties -> NEUTRAL."""
+    return detect_fach(row.get("ad_title", ""), row.get("evidence_text", ""), row.get("fachrichtung", ""),
+                       row.get("specialty", ""))
 
 
 def group_of(fach: str) -> str:

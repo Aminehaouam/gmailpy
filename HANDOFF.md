@@ -9,18 +9,21 @@ on Windows they run directly). Expected: all tests pass.
 1. **Bewerbung Attach Assistant** (root folder, `main.py`, version in `config.py`)
    - Attaches the application PDF to the matching Gmail draft and sends it
      (Gmail API, OAuth, token encrypted with DPAPI).
-   - Tabs: *Attach* (single PDF, automatic folder watching), *Bulk (many PDFs)*
-     (folder of PDFs, or a company list "Run from CSV"), *Bereiche*,
-     *Processing history*, *Activity log*.
-   - Run from CSV (`pflege_csv.py`): company choice A–D, one application per
-     organisation, Gmail "Sent" check per organisation, Anschreiben + PDF,
-     draft, attach, send; pause/stop/daily limit/progress; dry-run.
+   - Tabs (1.10): *▶ Apply* (whole workflow on one page: steps 1–4 left,
+     5 Go + progress + results right), *Bereiche*, *History*, *More*
+     (single PDF → draft, folder of PDFs / run details, activity log).
+   - Run from CSV (`pflege_csv.py`): input is the CSV of the finder app.
+     Company choice A–D; every address with an e-mail is a target (only the
+     same address twice is merged); Gmail "Sent" check per address. Option
+     "one application per organisation" (off by default) = per e-mail domain.
+     The list is analysed as soon as it is chosen; the Bereich is guessed
+     from the file name. Anschreiben + PDF, draft, attach, send;
+     pause/stop/daily limit/progress; dry-run.
    - Bereiche (`bereiche.py`): Pflegefachmann, Elektroniker, Gastronomie / Hotel
      (+ own ones). Each: own base PDF (application without the Anschreiben),
      signature, letter text, Anlagen, page of the Anschreiben. Stored in the
      app data folder, imported automatically (Bewerbungs_App.html or a
      Bewerbungs_Bereiche*.zip). Personal files are never in the repository.
-   - Start tab (1.9): the workflow in 4 steps with "Next: …" hint.
    - Elektroniker (1.9): approved letter per specialty (groups GEB, BT, AUTO,
      MA, GER, NEUTRAL in `bereiche.py`, texts `dass_sie/moeglichkeit/tun/warum`),
      strict detection from the job ad, review window before each run, one-time
