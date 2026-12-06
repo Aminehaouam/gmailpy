@@ -17,9 +17,11 @@ on Windows they run directly). Expected: all tests pass.
      same address twice is merged); Gmail "Sent" check per address. Option
      "one application per organisation" (off by default) = per e-mail domain.
      The list is analysed as soon as it is chosen; the Bereich is guessed
-     from the file name. Anschreiben + PDF, draft, attach, send;
+     from the file name ("elektro…job…" → Elektroniker Job). Last list is
+     remembered per Bereich (config `bereich_lists`). Anschreiben + PDF, draft, attach, send;
      pause/stop/daily limit/progress; dry-run.
-   - Bereiche (`bereiche.py`): Pflegefachmann, Elektroniker, Gastronomie / Hotel
+   - Bereiche (`bereiche.py`): Pflegefachmann, Elektroniker, Elektroniker Job
+     (job lists; needs its own letter + files), Gastronomie / Hotel
      (+ own ones). Each: own base PDF (application without the Anschreiben),
      signature, letter text, Anlagen, page of the Anschreiben. Stored in the
      app data folder, imported automatically (Bewerbungs_App.html or a

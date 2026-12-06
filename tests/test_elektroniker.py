@@ -299,3 +299,27 @@ def test_after_18_update_the_cv_page_is_swapped_for_the_file(tmp_path):
     pages = [text_of(p) for p in PdfReader(str(folder / "basis.pdf")).pages]
     assert pages == ["CV-Datei NEU", "Basis 4", "Basis 6", "Basis 7", "Basis 8", "Basis 9", "Basis 10", "Basis 11"]
     assert "ersetzt" in store.get("elektroniker").status()["lebenslauf"]
+
+
+def test_second_elektroniker_is_named_elektroniker_job(tmp_path):
+    from bereiche import BereichStore
+    store = BereichStore(tmp_path)
+    job = store.get("elektroniker_job")
+    assert job is not None and job.name == "Elektroniker Job" and not job.ready     # own files + letter
+    assert [b.name for b in store.all()][:3] == ["Pflegefachmann", "Elektroniker", "Elektroniker Job"]
+
+
+def test_self_made_second_elektroniker_is_renamed(tmp_path):
+    import json
+    from bereiche import BereichStore
+    own = tmp_path / "bereiche" / "elektroniker_2"
+    own.mkdir(parents=True)
+    (own / "bereich.json").write_text(json.dumps({"key": "elektroniker_2", "name": "Elektroniker 2",
+                                                  "file_word": "Elektroniker", "titel": "Elektroniker",
+                                                  "paragraphs": ["Mein Text"]}), encoding="utf-8")
+    (own / "basis.pdf").write_bytes(b"%PDF-1.4")
+    store = BereichStore(tmp_path)
+    job = store.get("elektroniker_job")
+    assert job.name == "Elektroniker Job" and job.paragraphs == ["Mein Text"]
+    assert (job.path / "basis.pdf").exists() and not own.exists()
+    assert sum(1 for b in store.all() if "Elektroniker" in b.name) == 2

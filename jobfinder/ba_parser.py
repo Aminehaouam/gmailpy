@@ -78,7 +78,7 @@ def is_pflegefach(beruf: str | None) -> bool:
 # test, has Elektroniker specialties).
 PROFILES: dict[str, tuple[str, str, str, Any, bool]] = {
     "elektroniker_ausbildung": ("Ausbildung Elektroniker/in", "ausbildung", "Elektroniker/in", is_elektroniker, True),
-    "elektroniker_jobs": ("Jobs Elektroniker/in (Arbeit)", "jobs", "Elektroniker/in", is_elektroniker, True),
+    "elektroniker_jobs": ("Elektroniker Job", "jobs", "Elektroniker/in", is_elektroniker, True),
     "pflege_ausbildung": ("Ausbildung Pflegefachmann/-frau", "ausbildung", "Pflegefachmann", is_pflegefach, False),
 }
 DEFAULT_PROFILE = "elektroniker_ausbildung"

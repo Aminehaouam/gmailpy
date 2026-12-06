@@ -56,7 +56,7 @@ The cookie banner of the site is answered with *Alle Cookies ablehnen*.
 ## What is searched
 
 **Suche nach** (top left): *Ausbildung Elektroniker/in* (default),
-*Jobs Elektroniker/in (Arbeit)* – regular jobs, same specialty filter – or
+*Elektroniker Job* – regular jobs, same specialty filter – or
 *Ausbildung Pflegefachmann/-frau* (only that Beruf; Pflegeassistent/in,
 Altenpflegehelfer/in etc. are left out; the specialty list does not apply).
 

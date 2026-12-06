@@ -938,6 +938,10 @@ class App(tk.Tk):
         self.bulk_bereich_box = ttk.Combobox(csv_row, textvariable=self.bulk_bereich_var, state="readonly", width=20,
                                              values=[b.name for b in self.bereiche.all()])
         self.bulk_bereich_box.pack(side="left", padx=(4, 12))
+        self.bulk_bereich_box.bind("<<ComboboxSelected>>", lambda _e: self._bereich_changed())
+        remembered = self._list_for(self._bulk_bereich())
+        if remembered:
+            self.bulk_csv_var.set(remembered)
         ttk.Button(csv_row, text="Company list (CSV)...",
                    command=lambda: self._bulk_pick(self.bulk_csv_var, "CSV", "*.csv")).pack(side="left")
         ttk.Label(csv_row, textvariable=self.bulk_csv_var, style="Card.TLabel", width=46).pack(side="left", padx=(6, 10))
@@ -1040,7 +1044,7 @@ class App(tk.Tk):
         self.start_bereich_box = ttk.Combobox(beruf, textvariable=self.bulk_bereich_var, state="readonly", width=24,
                                               values=[b.name for b in self.bereiche.all()])
         self.start_bereich_box.grid(row=0, column=0, sticky="w")
-        self.start_bereich_box.bind("<<ComboboxSelected>>", lambda _e: self._start_list_changed())
+        self.start_bereich_box.bind("<<ComboboxSelected>>", lambda _e: self._bereich_changed())
         self.start_bereich_state = ttk.Label(beruf, style="Card.TLabel", wraplength=540, justify="left")
         self.start_bereich_state.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Button(beruf, text="Set up / preview", command=lambda: self._start_setup(None)).grid(
@@ -1131,19 +1135,49 @@ class App(tk.Tk):
             self.after(1500, self._start_tick)
 
     def _start_choose_list(self) -> None:
-        name = filedialog.askopenfilename(parent=self, filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        current = Path(self.bulk_csv_var.get() or "")
+        name = filedialog.askopenfilename(parent=self, filetypes=[("CSV", "*.csv"), ("All files", "*.*")],
+                                          initialdir=str(current.parent) if current.is_file() else None)
         if name:
-            self.bulk_csv_var.set(name)
-            self.config_obj.data["pflege_csv"] = name
             guess = self._bereich_from_name(Path(name).name)
             if guess is not None:
                 self.bulk_bereich_var.set(guess.name)
-            self._save_config()
+            self.bulk_csv_var.set(name)
+            self._remember_list(name)
             self._start_list_changed()
+
+    def _list_for(self, bereich) -> str:
+        """The list last used for this Bereich ('' if none or gone)."""
+        if bereich is None:
+            return ""
+        saved = self.config_obj.data.get("bereich_lists", {}).get(bereich.key, "")
+        return saved if saved and Path(saved).is_file() else ""
+
+    def _remember_list(self, path: str) -> None:
+        bereich = self._bulk_bereich()
+        self.config_obj.data["pflege_csv"] = path
+        if bereich is not None and path:
+            lists = dict(self.config_obj.data.get("bereich_lists", {}))
+            lists[bereich.key] = path
+            self.config_obj.data["bereich_lists"] = lists
+        self._save_config()
+
+    def _bereich_changed(self) -> None:
+        """Another Bereich chosen: load the list last used for it."""
+        self.bulk_csv_var.set(self._list_for(self._bulk_bereich()))
+        self._save_config()
+        self._start_list_changed()
 
     def _bereich_from_name(self, filename: str):
         name = filename.lower()
-        for b in self.bereiche.all():
+        bereiche = self.bereiche.all()
+        if "elektro" in name and re.search(r"(?<![a-z])jobs?(?![a-z])", name.replace("_", " ").replace("-", " ")):
+            job = next((b for b in bereiche if b.key == "elektroniker_job"), None)
+            if job is not None:
+                return job
+        for b in bereiche:
+            if b.key == "elektroniker_job":
+                continue
             words = {b.key, b.file_word.lower(), b.name.lower().split()[0]}
             if b.key == "elektroniker":
                 words.add("elektro")
@@ -1161,8 +1195,9 @@ class App(tk.Tk):
     def _start_list_changed(self) -> None:
         """Analyse the chosen list at once (no Gmail): how many applications."""
         path = Path(self.bulk_csv_var.get() or "-")
-        self.start_list_name.configure(text=path.name if path.is_file() else "no list chosen yet")
         bereich = self._bulk_bereich()
+        self.start_list_name.configure(text=path.name if path.is_file() else (
+            f"no list for {bereich.name} yet" if bereich is not None else "no list chosen yet"))
         if not path.is_file() or bereich is None:
             self._start_analysis_text = ""
             self._start_refresh()
@@ -1512,8 +1547,9 @@ class App(tk.Tk):
             gmail_note = "Gmail 'Sent' checked" if curation.gmail_checked else "Gmail NOT checked (not connected)"
             self.bulk_csv_var.set(str(out_csv))
             self.bulk_source_var.set("csv")
-            self.config_obj.data["pflege_csv"] = str(out_csv)
-            self._save_config()
+            self._remember_list(str(out_csv))
+            if hasattr(self, "start_tab"):
+                self._start_list_changed()
             self._bulk_set_reason(
                 f"Curated: {self._n(len(curation.companies))} of {self._n(len(curation.rows))} companies "
                 f"(A {counts['A']}, B {counts['B']}, C {counts['C']}, D {counts['D']}); {gmail_note}. "
@@ -1530,9 +1566,8 @@ class App(tk.Tk):
         name = filedialog.askopenfilename(parent=self, filetypes=[(label, pattern), ("All files", "*.*")])
         if name:
             var.set(name)
-            self.config_obj.data["pflege_csv"] = self.bulk_csv_var.get()
             self.config_obj.data["pflege_html"] = self.bulk_html_var.get()
-            self._save_config()
+            self._remember_list(self.bulk_csv_var.get())
 
     @staticmethod
     def _n(number: int) -> str:

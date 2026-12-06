@@ -148,6 +148,7 @@ def default_bereiche() -> list[Bereich]:
         Bereich("pflege", "Pflegefachmann", "Pflegefachmann", "Pflegefachmann", paragraphs=list(PARAGRAPHS),
                 anlagen=list(ANLAGEN), core_types=CORE_TYPES.pattern, exclude=NOT_CARE.pattern),
         elektroniker_v3(),
+        elektroniker_job(),
         Bereich("gastronomie", "Gastronomie / Hotel", "Gastronomie",
                 "Fachmann für Restaurants und Veranstaltungsgastronomie", paragraphs=[], anlagen=[],
                 core_types=r"hotel|restaurant|gasthof|gasthaus|landgasthof|catering|systemgastronomie|brauhaus|"
@@ -162,11 +163,38 @@ class BereichStore:
     def __init__(self, root: Path):
         self.root = Path(root) / "bereiche"
         self.root.mkdir(parents=True, exist_ok=True)
+        self._adopt_second_elektroniker()
         for default in default_bereiche():
             target = self.root / default.key / "bereich.json"
             if not target.exists():
                 default.folder = str(self.root / default.key)
                 default.save()
+
+    def _adopt_second_elektroniker(self) -> None:
+        """A second Elektroniker Bereich made by hand (e.g. "Elektroniker 2")
+        is renamed to "Elektroniker Job" and moved to its key, keeping its
+        base PDF, signature and letter."""
+        target = self.root / "elektroniker_job"
+        if (target / "bereich.json").exists():
+            return
+        for folder in sorted(self.root.iterdir()):
+            info = folder / "bereich.json"
+            if folder.name in ("elektroniker", "elektroniker_job") or not info.exists():
+                continue
+            try:
+                data = json.loads(info.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if "elektroniker" not in str(data.get("name", "")).lower():
+                continue
+            data.update(key="elektroniker_job", name="Elektroniker Job")
+            try:
+                folder.rename(target)
+                (target / "bereich.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                log.info("Bereich '%s' renamed to 'Elektroniker Job'", folder.name)
+            except OSError as exc:
+                log.warning("Could not rename Bereich %s: %s", folder.name, exc)
+            return
 
     def all(self) -> list[Bereich]:
         result = []
@@ -675,6 +703,18 @@ ELEKTRO_PARAGRAPHS = [
 ]
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
 ELEKTRO_VERSION = 3
+
+
+def elektroniker_job(folder: str = "") -> "Bereich":
+    """Second Elektroniker Bereich: applications for jobs (lists of the
+    finder's "Elektroniker Job" search).  Own base PDF, signature and letter;
+    the specialty letter of the Ausbildung is not used here."""
+    return Bereich("elektroniker_job", "Elektroniker Job", "Elektroniker_Job", "Elektroniker",
+                   subject="Bewerbung als {titel} (m/w/d)", mail_subject="Bewerbung als {titel} (m/w/d)",
+                   paragraphs=[], anlagen=list(ELEKTRO_ANLAGEN),
+                   core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
+                              r"stadtwerke|netz|industrie",
+                   exclude=r"informationselektronik", exclude_ad_title=True, folder=folder)
 
 
 def elektroniker_v3(folder: str = "") -> "Bereich":

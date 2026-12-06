@@ -749,3 +749,26 @@ def test_start_page_shows_why_elektroniker_is_blocked(make_app):
     texts = [w.cget("text") for row in app.start_bereich_frame.winfo_children() for w in row.winfo_children()
              if isinstance(w, tk.ttk.Label)]
     assert any("Elektroniker update" in text for text in texts)
+
+
+def test_each_bereich_remembers_its_own_list(make_app, tmp_path, monkeypatch):
+    import gui
+    app, _script = make_app()
+    pflege_csv = tmp_path / "pflege_ausbildung_2026-12-01.csv"
+    elektro_csv = tmp_path / "elektro-ausbildung_baden-wuerttemberg.csv"
+    job_csv = tmp_path / "elektroniker_jobs_2026-12-01.csv"
+    for f in (pflege_csv, elektro_csv, job_csv):
+        f.write_text("name;email\n", encoding="utf-8")
+    for f, expected in ((pflege_csv, "Pflegefachmann"), (elektro_csv, "Elektroniker"), (job_csv, "Elektroniker Job")):
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda f=f, **k: str(f))
+        app._start_choose_list()
+        assert app.bulk_bereich_var.get() == expected
+    for name, expected in (("Pflegefachmann", pflege_csv), ("Elektroniker", elektro_csv),
+                           ("Elektroniker Job", job_csv)):
+        app.bulk_bereich_var.set(name)
+        app._bereich_changed()
+        assert app.bulk_csv_var.get() == str(expected)
+    assert app.config_obj.data["bereich_lists"]["elektroniker_job"] == str(job_csv)
+    app.bulk_bereich_var.set("Gastronomie / Hotel")                       # nothing used yet -> empty
+    app._bereich_changed()
+    assert app.bulk_csv_var.get() == ""

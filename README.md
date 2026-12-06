@@ -397,6 +397,17 @@ activity log). Everything for a run is on the Apply page:
 
 The line at the top always says what to do next.
 
+Each Bereich remembers its own last list: switch *Apply as* from
+Pflegefachmann to Elektroniker and the Elektroniker list is loaded again
+(and back). Companies already sent to are skipped, so running the same list
+again simply continues.
+
+**Elektroniker Job** is a second Elektroniker Bereich for job lists (the
+finder's *Elektroniker Job* search, files like `elektroniker_jobs_….csv`), with
+its own base PDF, signature and letter (set it up in *Bereiche*). A
+second Elektroniker Bereich made by hand (e.g. "Elektroniker 2") is renamed
+to it automatically, keeping its files.
+
 ### Elektroniker: Anschreiben per specialty
 
 Every company gets the approved letter for its specialty (P2 "Bei Ihnen
