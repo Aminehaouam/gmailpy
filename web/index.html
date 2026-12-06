@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bewerbung</title>
+<style>
+@font-face { font-family: "Fraunces"; font-weight: 100 900; font-display: swap;
+  src: url(/fonts/fraunces-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Fraunces"; font-weight: 100 900; font-display: swap;
+  src: url(/fonts/fraunces-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Manrope"; font-weight: 200 800; font-display: swap;
+  src: url(/fonts/manrope-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Manrope"; font-weight: 200 800; font-display: swap;
+  src: url(/fonts/manrope-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --ink: #131a2b; --ink-2: #1c2539; --ink-3: #283350; --ink-line: #2f3a57;
+  --on-ink: #eef0f6; --on-ink-2: #a3abbe; --on-ink-3: #6f7890;
+  --paper: #f5f1e8; --paper-2: #ede7da; --card: #ffffff; --line: #e5dece; --line-2: #f1ece2;
+  --text: #171e2d; --text-2: #586172; --text-3: #8c93a1;
+  --amber: #eaa33c; --amber-2: #f3bd67; --amber-wash: #fcf1dc; --amber-deep: #8f5806;
+  --blue: #2742b8; --blue-deep: #1c318f; --blue-wash: #e9edfa;
+  --green: #1d7a4b; --green-wash: #e3f3e9; --red: #b5382c; --red-wash: #fbe8e5;
+  --a: #2742b8; --b: #1d7a4b; --c: #eaa33c; --d: #a7adb9;
+  --display: "Fraunces", Georgia, "Times New Roman", serif;
+  --body: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --r: 14px; --r-s: 9px;
+  --shadow: 0 1px 2px rgba(23, 30, 45, .04), 0 6px 24px -12px rgba(23, 30, 45, .12);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 500 14.5px/1.5 var(--body); color: var(--text); background: var(--paper);
+  display: grid; grid-template-columns: 252px 1fr; overflow: hidden; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- sidebar ---------- */
+aside { background: var(--ink); color: var(--on-ink); display: flex; flex-direction: column; padding: 26px 16px 18px;
+  min-height: 0; }
+.brand { display: flex; gap: 12px; align-items: center; padding: 0 10px 28px; }
+.brand .mark { width: 38px; height: 38px; border-radius: 11px; background: var(--amber); display: grid; place-items: center;
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,.12); }
+.brand b { font: 650 21px/1.05 var(--display); letter-spacing: -.01em; display: block; }
+.brand small { color: var(--on-ink-3); font-size: 12px; letter-spacing: .02em; }
+nav { display: grid; gap: 3px; }
+nav button { display: flex; align-items: center; gap: 12px; border: 0; background: transparent; color: var(--on-ink-2);
+  padding: 11px 12px; border-radius: 10px; font-weight: 600; font-size: 14.5px; text-align: left; position: relative; }
+nav button:hover { background: var(--ink-2); color: var(--on-ink); }
+nav button[aria-current="page"] { background: var(--ink-3); color: #fff; }
+nav button[aria-current="page"]::before { content: ""; position: absolute; left: -16px; top: 9px; bottom: 9px; width: 4px;
+  border-radius: 0 4px 4px 0; background: var(--amber); }
+nav svg { flex: none; opacity: .9; }
+.side-bottom { margin-top: auto; display: grid; gap: 10px; }
+.side-card { background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 12px; padding: 12px 13px; }
+.side-card .label { color: var(--on-ink-3); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.side-card .value { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-weight: 650; font-size: 13.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--on-ink-3); }
+.dot.ok { background: #5ed69a; box-shadow: 0 0 0 3px rgba(94, 214, 154, .18); }
+.dot.warn { background: var(--amber); box-shadow: 0 0 0 3px rgba(234, 163, 60, .2); }
+.dot.live { background: #ff7f73; box-shadow: 0 0 0 3px rgba(255, 127, 115, .2); }
+.side-card .link { margin-top: 8px; border: 0; background: transparent; color: var(--amber-2); padding: 0; font-weight: 700;
+  font-size: 13px; }
+.side-foot { color: var(--on-ink-3); font-size: 12px; padding: 4px 4px 0; display: flex; justify-content: space-between; }
+.side-foot button { border: 0; background: none; color: var(--on-ink-3); padding: 0; font-size: 12px; text-decoration: underline; }
+
+/* ---------- main ---------- */
+main { overflow-y: auto; min-height: 0; }
+.page { display: none; padding: 34px 40px 48px; max-width: 1500px; }
+.page.on { display: block; }
+.eyebrow { color: var(--amber-deep); font-weight: 750; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+h1 { font: 600 38px/1.08 var(--display); letter-spacing: -.02em; margin: 6px 0 8px; font-variation-settings: "SOFT" 50; }
+.lede { color: var(--text-2); font-size: 15.5px; margin: 0; max-width: 70ch; }
+.next { display: inline-flex; align-items: center; gap: 10px; margin-top: 16px; padding: 9px 14px 9px 12px; border-radius: 999px;
+  background: var(--amber-wash); color: var(--amber-deep); font-weight: 700; }
+.next.ready { background: var(--green-wash); color: var(--green); }
+.next.run { background: var(--blue-wash); color: var(--blue-deep); }
+
+.apply { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 26px; margin-top: 26px; align-items: start; }
+.steps { display: grid; gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.step { padding: 20px 22px 20px 70px; position: relative; }
+.step .n { position: absolute; left: 20px; top: 18px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font: 650 15px/1 var(--display); border: 1.5px solid var(--line); color: var(--text-2); background: var(--paper); }
+.step.done .n { background: var(--ink); color: var(--amber-2); border-color: var(--ink); }
+.step h2 { font: 600 19px/1.25 var(--display); margin: 3px 0 2px; letter-spacing: -.01em; }
+.step .sub { color: var(--text-2); margin: 0 0 14px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.muted { color: var(--text-2); }
+.small { font-size: 13px; }
+
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: var(--r-s); padding: 9px 15px; font-weight: 700;
+  font-size: 14px; line-height: 1.2; white-space: nowrap; transition: background .12s, border-color .12s; }
+.btn:hover { border-color: #cfc6b2; background: #fdfbf7; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.primary:hover { background: var(--blue-deep); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--blue); padding-left: 6px; padding-right: 6px; }
+.btn.ghost:hover { background: var(--blue-wash); }
+.btn[disabled] { opacity: .45; cursor: default; }
+
+.pick { display: flex; align-items: center; gap: 14px; width: 100%; padding: 15px 16px; border: 1.5px dashed #d6ccb6; border-radius: 12px;
+  background: #fcfaf5; text-align: left; }
+.pick:hover { border-color: var(--amber); background: var(--amber-wash); }
+.pick .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--paper-2); display: grid; place-items: center; flex: none; }
+.pick b { display: block; font-size: 15px; word-break: break-all; }
+.pick span { color: var(--text-2); font-size: 13px; }
+
+.big { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 4px; }
+.big strong { font: 600 40px/1 var(--display); letter-spacing: -.02em; }
+.big span { color: var(--text-2); font-weight: 650; }
+.bar4 { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--line-2); margin: 12px 0 10px; }
+.bar4 i { display: block; height: 100%; }
+.legend { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.chip { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; color: var(--text-2); }
+.note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600; }
+.note.warn { background: var(--amber-wash); color: var(--amber-deep); }
+.note.bad { background: var(--red-wash); color: var(--red); }
+.note.info { background: var(--blue-wash); color: var(--blue-deep); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.tile { text-align: left; border: 1.5px solid var(--line); background: var(--card); border-radius: 12px; padding: 13px 14px 12px; position: relative; }
+.tile:hover { border-color: #cfc6b2; }
+.tile[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(19, 26, 43, .07); }
+.tile[aria-pressed="true"]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23f3bd67' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat; }
+.tile b { display: block; font: 600 16px/1.25 var(--display); padding-right: 24px; }
+.tile .st { font-size: 12.5px; font-weight: 700; margin-top: 6px; }
+.tile .st.ok { color: var(--green); } .tile .st.no { color: var(--red); }
+.tile .ls { font-size: 12px; color: var(--text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.prio { display: flex; gap: 8px; flex-wrap: wrap; }
+.prio button { border: 1.5px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 12px 8px 10px; display: flex;
+  gap: 8px; align-items: center; font-weight: 650; }
+.prio button .k { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font: 700 13px/1 var(--body); color: #fff; }
+.prio button[aria-pressed="false"] { color: var(--text-3); background: var(--paper); }
+.prio button[aria-pressed="false"] .k { background: #c9cdd6 !important; }
+.fields { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 16px; }
+.numfield { display: flex; align-items: center; gap: 10px; }
+.numfield input { width: 82px; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fff; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.switch { display: flex; align-items: center; gap: 12px; margin-top: 16px; cursor: pointer; user-select: none; }
+.switch input { appearance: none; width: 42px; height: 24px; border-radius: 99px; background: #d6d1c5; position: relative; flex: none;
+  margin: 0; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left .15s; }
+.switch input:checked { background: var(--blue); }
+.switch input:checked::after { left: 21px; }
+
+/* ---------- run panel ---------- */
+.runcol { position: sticky; top: 0; display: grid; gap: 14px; }
+.run { background: var(--ink); color: var(--on-ink); border-radius: 18px; padding: 22px 22px 20px; box-shadow: 0 18px 40px -22px rgba(19, 26, 43, .55); }
+.run .label { color: var(--on-ink-3); font-size: 11.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.run .count { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+.run .count strong { font: 600 52px/1 var(--display); letter-spacing: -.03em; color: #fff; }
+.run .count span { color: var(--on-ink-2); font-weight: 650; font-size: 15px; }
+.track { height: 8px; border-radius: 99px; background: var(--ink-3); margin: 16px 0 14px; overflow: hidden; }
+.track i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--amber), var(--amber-2));
+  transition: width .5s ease; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 11px; padding: 10px 12px; }
+.stat b { display: block; font: 600 22px/1.1 var(--display); color: #fff; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--on-ink-2); font-weight: 650; }
+.runstate { margin-top: 14px; font-weight: 650; color: var(--on-ink); min-height: 21px; }
+.runstate em { font-style: normal; color: var(--amber-2); }
+.eta { color: var(--on-ink-3); font-size: 12.5px; margin-top: 2px; min-height: 19px; }
+.really { display: flex; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 13px; border-radius: 12px; background: var(--ink-2);
+  border: 1px solid var(--ink-line); cursor: pointer; }
+.really b { display: block; font-size: 14px; }
+.really span { color: var(--on-ink-2); font-size: 12.5px; }
+.really.on { background: #3a1f25; border-color: #6b2e33; }
+.really input { appearance: none; width: 42px; height: 24px; border-radius: 99px; background: var(--ink-3); position: relative; flex: none; margin: 0;
+  cursor: pointer; transition: background .15s; }
+.really input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.really input:checked { background: #e5574a; }
+.really input:checked::after { left: 21px; }
+.go { width: 100%; margin-top: 14px; border: 0; border-radius: 12px; padding: 15px; font: 750 16px/1.2 var(--body); color: var(--ink);
+  background: var(--amber); box-shadow: inset 0 -3px 0 rgba(0,0,0,.12); }
+.go:hover { background: var(--amber-2); }
+.go.live { background: #ff7f73; color: #2b0d0a; }
+.go[disabled] { background: var(--ink-3); color: var(--on-ink-3); box-shadow: none; cursor: default; }
+.ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.ctl button { border: 1px solid var(--ink-line); background: var(--ink-2); color: var(--on-ink); border-radius: 10px; padding: 10px; font-weight: 700; }
+.ctl button:hover { background: var(--ink-3); }
+.ctl button[disabled] { opacity: .4; cursor: default; }
+.ctl .stop:not([disabled]) { color: #ffb2aa; }
+
+.results { padding: 6px 0 4px; }
+.results header { display: flex; align-items: center; padding: 12px 18px 8px; }
+.results h3 { font: 600 16px/1.2 var(--display); margin: 0; flex: 1; }
+.rlist { max-height: 440px; overflow-y: auto; }
+.r { display: grid; grid-template-columns: 10px 1fr auto; gap: 4px 12px; padding: 9px 18px; border-top: 1px solid var(--line-2); align-items: baseline; }
+.r .dot { margin-top: 5px; }
+.r b { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r time { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.r small { grid-column: 2 / 4; color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r .dot.ok { background: var(--green); box-shadow: none; } .r .dot.skip { background: var(--amber); box-shadow: none; }
+.r .dot.bad { background: var(--red); box-shadow: none; }
+.empty { padding: 26px 18px 30px; color: var(--text-3); text-align: center; font-size: 13.5px; }
+
+/* ---------- Bereiche ---------- */
+.ber { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 22px; margin-top: 26px; align-items: start; }
+.blist { display: grid; gap: 8px; }
+.blist .tile { width: 100%; }
+.editor { padding: 24px 26px; }
+.editor h2 { font: 600 26px/1.15 var(--display); margin: 0; letter-spacing: -.01em; }
+.status { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 20px; }
+.pill { border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 700; }
+.pill.ok { background: var(--green-wash); color: var(--green); } .pill.no { background: var(--red-wash); color: var(--red); }
+.files { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.file { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; display: flex; gap: 12px; align-items: center; background: #fcfaf5; }
+.file b { display: block; font-size: 14px; } .file span { color: var(--text-2); font-size: 12.5px; }
+.form { display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px; margin-top: 22px; align-items: center; }
+.form label { color: var(--text-2); font-weight: 650; font-size: 13.5px; }
+.form input { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: #fff; width: 100%; }
+.field-title { margin: 22px 0 8px; font-weight: 750; font-size: 13.5px; color: var(--text-2); display: flex; justify-content: space-between; }
+textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: #fffdf9; resize: vertical;
+  line-height: 1.6; font-size: 14.5px; }
+textarea.letter { min-height: 330px; }
+textarea.anl { min-height: 110px; }
+.actions { display: flex; gap: 10px; margin-top: 20px; align-items: center; }
+
+/* ---------- History ---------- */
+.hist { margin-top: 26px; overflow: hidden; }
+.hist .tools { display: flex; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.hist input { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; width: 320px; background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th { text-align: left; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); font-weight: 750;
+  padding: 10px 16px; background: #fbf9f4; position: sticky; top: 0; }
+td { padding: 10px 16px; border-top: 1px solid var(--line-2); vertical-align: top; }
+td.c { font-weight: 700; }
+.tablewrap { max-height: calc(100vh - 250px); overflow: auto; }
+
+/* ---------- dialogs, toasts ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(19, 26, 43, .45); display: none; place-items: center; padding: 30px; z-index: 10; }
+.scrim.on { display: grid; }
+.dialog { background: var(--card); border-radius: 18px; max-width: 560px; width: 100%; padding: 26px 26px 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.4);
+  max-height: calc(100vh - 60px); display: flex; flex-direction: column; }
+.dialog.wide { max-width: 980px; }
+.dialog h3 { font: 600 23px/1.2 var(--display); margin: 0 0 8px; }
+.dialog p { color: var(--text-2); margin: 0 0 6px; }
+.dialog .actions { justify-content: flex-end; }
+.dialog .scroll { overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.dialog select, .dialog input[type=text] { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: #fff; max-width: 100%; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.toasts { position: fixed; right: 22px; bottom: 22px; display: grid; gap: 8px; z-index: 20; max-width: 420px; }
+.toast { background: var(--ink); color: var(--on-ink); border-radius: 12px; padding: 12px 15px; font-weight: 600; font-size: 13.5px;
+  box-shadow: 0 14px 30px -14px rgba(0,0,0,.5); border-left: 4px solid var(--amber); animation: rise .2s ease; }
+.toast.error { border-left-color: #ff7f73; } .toast.ok { border-left-color: #5ed69a; }
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+
+@media (max-width: 1180px) {
+  .apply { grid-template-columns: 1fr; }
+  .runcol { position: static; }
+  .page { padding: 28px 26px 40px; }
+}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <div class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#131a2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg></div>
+    <div><b>Bewerbung</b><small>letter · PDF · e-mail</small></div>
+  </div>
+  <nav>
+    <button data-page="apply" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>Send applications</button>
+    <button data-page="bereiche"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Letters &amp; files</button>
+    <button data-page="history"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+  </nav>
+  <div class="side-bottom">
+    <div class="side-card">
+      <div class="label">Gmail</div>
+      <div class="value" id="sGmail"><i class="dot"></i><span>Not connected</span></div>
+      <button class="link" id="sGmailBtn">Connect</button>
+    </div>
+    <div class="side-card">
+      <div class="label">Mode</div>
+      <div class="value" id="sMode"><i class="dot warn"></i><span>Test run</span></div>
+    </div>
+    <div class="side-foot"><span id="ver"></span><button id="classic" title="The old window with all tools">Classic window</button></div>
+  </div>
+</aside>
+
+<main>
+  <!-- ================= Apply ================= -->
+  <section class="page on" id="p-apply">
+    <div class="eyebrow">Company list → applications</div>
+    <h1>Send applications</h1>
+    <p class="lede">Choose the list from the finder app. The app writes a letter for every company, builds the PDF and sends it from your Gmail, one at a time.</p>
+    <div class="next" id="next"></div>
+
+    <div class="apply">
+      <div class="steps">
+        <div class="card step" id="st1">
+          <div class="n">1</div>
+          <h2>Gmail</h2>
+          <p class="sub" id="gmailText">Sign in once; the app remembers it.</p>
+          <div class="row"><button class="btn" id="gmailBtn">Connect Gmail</button><span class="muted small" id="gmailNote"></span></div>
+        </div>
+
+        <div class="card step" id="st2">
+          <div class="n">2</div>
+          <h2>Company list</h2>
+          <p class="sub">The CSV from the finder app (Maps finder or Job Finder). Every company with an e-mail address is a target.</p>
+          <button class="pick" id="pick">
+            <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#586172" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div>
+            <div class="grow"><b id="listName">Choose list …</b><span id="listHint">CSV file</span></div>
+          </button>
+          <div id="analysis"></div>
+        </div>
+
+        <div class="card step" id="st3">
+          <div class="n">3</div>
+          <h2>Apply as</h2>
+          <p class="sub">Each one has its own letter, base PDF and signature. Picked from the list's file name; each remembers its last list.</p>
+          <div class="tiles" id="tiles"></div>
+          <div id="berNote"></div>
+        </div>
+
+        <div class="card step" id="st4">
+          <div class="n">4</div>
+          <h2>Options</h2>
+          <p class="sub">Who gets an e-mail, and how fast.</p>
+          <div class="prio" id="prio"></div>
+          <div class="fields">
+            <label class="numfield">Pause between e-mails <input type="number" min="0" max="3600" id="delay"> <span class="muted">s</span></label>
+            <label class="numfield">At most <input type="number" min="1" max="5000" id="limit"> <span class="muted">per day</span></label>
+          </div>
+          <label class="switch"><input type="checkbox" id="org"> <span>Only one application per organisation <span class="muted">(off: every address gets one)</span></span></label>
+        </div>
+      </div>
+
+      <div class="runcol">
+        <div class="run">
+          <div class="label">5 · Run</div>
+          <div class="count"><strong class="num" id="rDone">0</strong><span id="rOf">of — applications</span></div>
+          <div class="track"><i id="rBar"></i></div>
+          <div class="stats">
+            <div class="stat"><b id="rSent">0</b><span id="rSentL">sent</span></div>
+            <div class="stat"><b id="rSkip">0</b><span>skipped</span></div>
+            <div class="stat"><b id="rDay">0</b><span id="rDayL">today</span></div>
+          </div>
+          <div class="runstate" id="rState">Not started.</div>
+          <div class="eta" id="rEta"></div>
+          <label class="really" id="really"><input type="checkbox" id="reallyBox"><div><b>Really send e-mails</b><span id="reallyText">Off: test run, PDFs are built, nothing is sent.</span></div></label>
+          <button class="go" id="go">Start test run</button>
+          <div class="ctl"><button id="pause" disabled>Pause</button><button id="stop" class="stop" disabled>Stop</button></div>
+        </div>
+        <div class="card results">
+          <header><h3>Results</h3><button class="btn ghost small" id="report">Save report</button></header>
+          <div class="rlist" id="rlist"><div class="empty">Results appear here, newest first.</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= Bereiche ================= -->
+  <section class="page" id="p-bereiche">
+    <div class="eyebrow">Letters &amp; files</div>
+    <h1>What you apply as</h1>
+    <p class="lede">Each job has its own letter text, base PDF (the whole application without the Anschreiben) and signature.</p>
+    <div class="ber">
+      <div>
+        <div class="blist" id="blist"></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="bNew">+ New</button><button class="btn ghost" id="bImport">Find my files</button></div>
+      </div>
+      <div class="card editor" id="editor"></div>
+    </div>
+  </section>
+
+  <!-- ================= History ================= -->
+  <section class="page" id="p-history">
+    <div class="eyebrow">Everything that happened</div>
+    <h1>History</h1>
+    <p class="lede">Every attached and sent application, newest first.</p>
+    <div class="card hist">
+      <div class="tools"><input type="search" id="hq" placeholder="Search company, address, subject …"><span class="grow"></span><button class="btn" id="hReload">Refresh</button></div>
+      <div class="tablewrap"><table><thead><tr><th>When</th><th>Result</th><th>Company</th><th>To</th><th>Subject</th></tr></thead><tbody id="hbody"></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"><div class="dialog" id="dialog"></div></div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = (n) => Number(n || 0).toLocaleString("de-DE");
+let S = null, page = "apply", seenNotice = 0, editing = null, review = null;
+
+async function api(path, body) {
+  const opt = {headers: {"X-Token": TOKEN}};
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  const res = await fetch(path, opt);
+  const data = await res.json().catch(() => ({error: "No answer from the app."}));
+  if (data.error) { toast(data.error, "error"); throw new Error(data.error); }
+  if (data.message) toast(data.message, "ok");
+  return data;
+}
+const post = (path, body = {}) => api(path, body).then((d) => { refresh(); return d; }).catch(() => null);
+
+function toast(text, kind = "info") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind; el.textContent = text;
+  $("toasts").append(el);
+  setTimeout(() => el.remove(), kind === "error" ? 9000 : 5500);
+}
+
+/* ---------- dialogs ---------- */
+function dialog(html, wide = false) {
+  $("dialog").className = "dialog" + (wide ? " wide" : "");
+  $("dialog").innerHTML = html;
+  $("scrim").classList.add("on");
+}
+const closeDialog = () => $("scrim").classList.remove("on");
+function confirmBox(title, text, yes, danger = false) {
+  return new Promise((resolve) => {
+    dialog(`<h3>${esc(title)}</h3><p>${text}</p><div class="actions"><button class="btn" id="dNo">Cancel</button>
+      <button class="btn ${danger ? "danger" : "primary"}" id="dYes">${esc(yes)}</button></div>`);
+    $("dNo").onclick = () => { closeDialog(); resolve(false); };
+    $("dYes").onclick = () => { closeDialog(); resolve(true); };
+  });
+}
+
+/* ---------- navigation ---------- */
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => show(b.dataset.page));
+function show(p) {
+  page = p;
+  document.querySelectorAll("nav button").forEach((b) => b.toggleAttribute("aria-current", b.dataset.page === p));
+  document.querySelectorAll("nav button[aria-current]").forEach((b) => b.setAttribute("aria-current", "page"));
+  document.querySelectorAll(".page").forEach((s) => s.classList.toggle("on", s.id === "p-" + p));
+  if (p === "bereiche") loadBereich(editing || (S && S.bereich) || (S && S.bereiche[0] && S.bereiche[0].key));
+  if (p === "history") loadHistory();
+}
+
+/* ---------- state ---------- */
+async function refresh() {
+  try { S = await api("/api/state"); } catch (e) { return; }
+  render();
+}
+function render() {
+  $("ver").textContent = "Version " + S.version;
+  // sidebar
+  const g = S.gmail, conn = g.state === "connected";
+  $("sGmail").innerHTML = `<i class="dot ${conn ? "ok" : g.state === "connecting" ? "warn" : ""}"></i><span>${esc(conn ? g.email :
+    g.state === "connecting" ? "Connecting …" : g.state === "expired" ? "Sign-in expired" : "Not connected")}</span>`;
+  $("sGmailBtn").textContent = conn ? "Disconnect" : "Connect";
+  $("sMode").innerHTML = S.dry_run ? `<i class="dot warn"></i><span>Test run · nothing is sent</span>` : `<i class="dot live"></i><span>Sending for real</span>`;
+
+  // next step
+  const nx = $("next");
+  nx.textContent = S.running ? S.next : (S.problems.length ? "Next: " + S.next : S.next);
+  nx.className = "next" + (S.running ? " run" : S.problems.length ? "" : " ready");
+
+  // 1 Gmail
+  $("st1").classList.toggle("done", conn);
+  $("gmailText").textContent = conn ? "Connected as " + g.email + "." : "Sign in once; the app remembers it.";
+  $("gmailBtn").textContent = conn ? "Reconnect" : g.state === "connecting" ? "Waiting for sign-in …" : "Connect Gmail";
+  $("gmailBtn").disabled = g.state === "connecting";
+  $("gmailNote").textContent = g.note || "";
+
+  // 2 list
+  $("st2").classList.toggle("done", !!S.list.path);
+  $("listName").textContent = S.list.name || "Choose list …";
+  $("listHint").textContent = S.list.path ? "Click to choose another list" : "CSV file from the finder app";
+  renderAnalysis();
+
+  // 3 Bereich
+  const cur = S.bereiche.find((b) => b.key === S.bereich);
+  $("st3").classList.toggle("done", !!(cur && cur.ready));
+  $("tiles").innerHTML = S.bereiche.map((b) => `<button class="tile" data-key="${esc(b.key)}" aria-pressed="${b.key === S.bereich}">
+      <b>${esc(b.name)}</b><div class="st ${b.ready ? "ok" : "no"}">${b.ready ? "Ready" : "Missing: " + esc(b.missing.join(", "))}</div>
+      <div class="ls">${b.list ? "List: " + esc(b.list) : "No list yet"}</div></button>`).join("");
+  document.querySelectorAll("#tiles .tile").forEach((t) => t.onclick = () => post("/api/bereich/select", {key: t.dataset.key}));
+  $("berNote").innerHTML = cur && !cur.ready ? `<div class="note bad">${esc(cur.name)} is not set up yet. <button class="btn ghost small" id="setup">Set it up →</button></div>`
+    : cur && cur.note ? `<div class="note warn">${esc(cur.note)}</div>` : "";
+  if ($("setup")) $("setup").onclick = () => { editing = cur.key; show("bereiche"); };
+
+  // 4 options
+  const o = S.options;
+  $("st4").classList.toggle("done", o.priorities.length > 0);
+  const names = {A: "Job ad", B: "Trains", C: "Fitting company", D: "Other"};
+  const cols = {A: "var(--a)", B: "var(--b)", C: "var(--c)", D: "var(--d)"};
+  $("prio").innerHTML = ["A", "B", "C", "D"].map((p) => `<button data-p="${p}" aria-pressed="${o.priorities.includes(p)}">
+      <span class="k" style="background:${cols[p]}">${p}</span>${names[p]}</button>`).join("");
+  document.querySelectorAll("#prio button").forEach((b) => b.onclick = () => {
+    const set = new Set(S.options.priorities); set.has(b.dataset.p) ? set.delete(b.dataset.p) : set.add(b.dataset.p);
+    post("/api/options", {priorities: [...set]});
+  });
+  if (document.activeElement !== $("delay")) $("delay").value = o.delay;
+  if (document.activeElement !== $("limit")) $("limit").value = o.limit;
+  $("org").checked = o.one_per_org;
+
+  renderRun();
+  // notices
+  for (const n of S.notices) if (n.id > seenNotice) { seenNotice = n.id; toast(n.text, n.kind); }
+  if (S.busy) $("rEta").textContent = "Working: " + S.busy;
+}
+
+function renderAnalysis() {
+  const a = S.analysis || {};
+  let h = "";
+  if (a.loading) h = `<p class="muted" style="margin:14px 0 0">Reading ${esc(a.file)} …</p>`;
+  else if (a.error) h = `<div class="note bad">${esc(a.error)}</div>`;
+  else if (a.rows !== undefined) {
+    const c = a.counts, all = Math.max(1, c.A + c.B + c.C + c.D);
+    const sel = S.options.priorities;
+    h = `<div class="big"><strong class="num">${fmt(a.applications)}</strong><span>applications</span></div>
+      <div class="muted small">from ${fmt(a.rows)} companies · ${fmt(a.with_mail)} with an e-mail address</div>
+      <div class="bar4">${["A", "B", "C", "D"].map((p) => `<i style="width:${c[p] * 100 / all}%;background:var(--${p.toLowerCase()});opacity:${sel.includes(p) ? 1 : .25}"></i>`).join("")}</div>
+      <div class="legend">${["A", "B", "C", "D"].map((p) => `<span><i class="sw" style="background:var(--${p.toLowerCase()})"></i>${{A: "Job ad", B: "Trains", C: "Fitting", D: "Other"}[p]} <b>${fmt(c[p])}</b></span>`).join("")}</div>`;
+    const left = Object.entries(a.left_out || {});
+    if (left.length) h += `<div class="chips"><span class="chip" style="background:none;border:0;padding-left:0">Not included:</span>${left.map(([k, n]) => `<span class="chip">${fmt(n)} ${esc(k)}</span>`).join("")}</div>`;
+    if (a.fach) h += `<div class="note info">Specialty recognised for ${fmt(a.fach.known)}, neutral letter for ${fmt(a.fach.neutral)}. You can change each one before the start.</div>`;
+    if (a.mismatch) h += `<div class="note warn">This looks like a ${esc(a.mismatch)} list, but you apply as ${esc((S.bereiche.find((b) => b.key === S.bereich) || {}).name)}.</div>`;
+    h += `<div class="row" style="margin-top:14px"><button class="btn" id="curate" ${S.busy ? "disabled" : ""}>Excel overview + Gmail check</button>
+      <span class="muted small">${S.busy ? esc(S.busy) : "Optional: writes a workbook and checks Gmail 'Sent' first."}</span></div>`;
+  }
+  $("analysis").innerHTML = h;
+  if ($("curate")) $("curate").onclick = () => post("/api/curate");
+}
+
+function renderRun() {
+  const r = S.run, dry = S.dry_run;
+  const total = r ? r.total : (S.analysis && S.analysis.applications) || 0;
+  $("rDone").textContent = fmt(r ? r.handled : 0);
+  $("rOf").textContent = `of ${total ? fmt(total) : "—"} applications`;
+  $("rBar").style.width = r && r.total ? (r.handled * 100 / r.total) + "%" : "0";
+  $("rSent").textContent = fmt(r ? r.sent : 0);
+  $("rSentL").textContent = dry ? "test runs" : "sent";
+  $("rSkip").textContent = fmt(r ? r.skipped_total : 0);
+  $("rDay").textContent = r ? `${fmt(r.sent_24h)}` : "0";
+  $("rDayL").textContent = `in 24 h (max ${fmt(r ? r.daily_limit : S.options.limit)})`;
+  const names = {loading: "Starting", running: "Running", paused: "Paused", stopped: "Stopped", finished: "Finished"};
+  $("rState").innerHTML = r ? `<em>${names[r.state]}</em>${r.reason ? " · " + esc(r.reason) : ""}` : "Not started.";
+  if (!S.busy) $("rEta").textContent = r ? r.eta : "";
+  const box = $("reallyBox");
+  box.checked = !dry; box.disabled = S.dry_run_locked || S.running;
+  $("really").classList.toggle("on", !dry);
+  $("reallyText").textContent = dry ? "Off: test run, PDFs are built, nothing is sent." : "On: every company gets a real e-mail.";
+  const go = $("go");
+  go.textContent = S.running ? "Running …" : dry ? "Start test run" : "Start sending";
+  go.classList.toggle("live", !dry);
+  go.disabled = S.running || S.problems.length > 0;
+  $("pause").disabled = !(r && (r.state === "running" || r.state === "paused"));
+  $("pause").textContent = r && r.state === "paused" ? "Continue" : "Pause";
+  $("stop").disabled = !S.running && !S.busy;
+  const list = r ? r.results : [];
+  $("rlist").innerHTML = list.length ? list.map((x) => {
+    const cls = x.state === "sent" || x.state === "dry_run" ? "ok" : x.state === "problem" || x.state === "invalid" ? "bad" : "skip";
+    return `<div class="r"><i class="dot ${cls}"></i><b>${esc(x.company)}</b><time>${esc(x.time)}</time><small>${esc(x.text)}${x.detail ? " · " + esc(x.detail) : ""} · ${esc(x.email)}</small></div>`;
+  }).join("") : `<div class="empty">Results appear here, newest first.</div>`;
+}
+
+/* ---------- actions on the Apply page ---------- */
+function connectGmail() {
+  api("/api/gmail/connect", {}).then((d) => {
+    if (d.need_credentials) {
+      dialog(`<h3>Connect Gmail</h3><p>Choose the OAuth client file (JSON, type "Desktop app") from the Google Cloud Console once.
+        README.md explains how to make it.</p><div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Choose file …</button></div>`);
+      $("dNo").onclick = closeDialog;
+      $("dYes").onclick = () => { closeDialog(); post("/api/gmail/credentials"); };
+    }
+    refresh();
+  }).catch(() => {});
+}
+$("gmailBtn").onclick = connectGmail;
+$("sGmailBtn").onclick = async () => {
+  if (S.gmail.state !== "connected") return connectGmail();
+  if (await confirmBox("Disconnect Gmail?", "The stored sign-in is removed from this computer.", "Disconnect")) post("/api/gmail/disconnect");
+};
+$("pick").onclick = () => post("/api/list/choose");
+$("delay").onchange = () => post("/api/options", {delay: +$("delay").value});
+$("limit").onchange = () => post("/api/options", {limit: +$("limit").value});
+$("org").onchange = () => post("/api/options", {one_per_org: $("org").checked});
+$("reallyBox").onclick = async (e) => {
+  e.preventDefault();
+  if (S.dry_run && !(await confirmBox("Really send the applications?",
+      "Every company on the list gets an e-mail with its PDF. Sent e-mails cannot be recalled.", "Yes, send for real", true))) return;
+  post("/api/really", {on: S.dry_run});
+};
+$("pause").onclick = () => post("/api/pause");
+$("stop").onclick = () => post("/api/stop");
+$("report").onclick = () => post("/api/report");
+$("classic").onclick = async () => {
+  if (await confirmBox("Open the classic window?", "This window closes and the classic window with all tools opens instead.", "Open")) {
+    await post("/api/classic");
+    document.body.innerHTML = `<div style="grid-column:1/-1;display:grid;place-items:center;font:600 20px var(--display)">The classic window is opening. You can close this one.</div>`;
+  }
+};
+$("go").onclick = async () => {
+  const b = S.bereiche.find((x) => x.key === S.bereich);
+  const a = S.analysis || {};
+  if (a.mismatch && !(await confirmBox("Check the list", `This looks like a ${esc(a.mismatch)} list, but you apply as ${esc(b.name)}. Use it anyway?`, "Use it"))) return;
+  let r;
+  try { r = await api("/api/review"); } catch (e) { return; }
+  if (r.needed) return reviewDialog(r);
+  if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(a.applications)} companies get a real e-mail, one every ${S.options.delay} s or more, at most ${S.options.limit} per day.`, "Start sending", true))) return;
+  post("/api/start", {});
+};
+
+function reviewDialog(r) {
+  review = r;
+  const opts = (sel) => r.choices.map((c) => `<option value="${esc(c)}" ${c === sel ? "selected" : ""}>${c ? "Elektroniker für " + esc(c) : "Neutral (Elektroniker)"}</option>`).join("");
+  dialog(`<h3>Check the specialties</h3><p>Every company gets the letter for its specialty. It is read from the job ad; unclear ones get the neutral letter. Change any you like.</p>
+    <div class="row" style="margin-top:8px"><input type="text" id="rq" placeholder="Filter …" style="width:260px"><span class="muted small" id="rc"></span></div>
+    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Place</th><th>Letter</th></tr></thead><tbody id="rbody">
+    ${r.companies.map((c, i) => `<tr data-i="${i}"><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.ort)}</td>
+      <td><select data-email="${esc(c.email)}">${opts(c.fach)}</select>${c.fach !== c.detected ? ' <span class="pill ok">changed</span>' : ""}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Start with these letters</button></div>`, true);
+  const filter = () => {
+    const q = $("rq").value.toLowerCase(); let n = 0;
+    document.querySelectorAll("#rbody tr").forEach((tr) => { const on = tr.textContent.toLowerCase().includes(q); tr.style.display = on ? "" : "none"; n += on; });
+    $("rc").textContent = `${fmt(n)} of ${fmt(r.companies.length)}`;
+  };
+  $("rq").oninput = filter; filter();
+  $("dNo").onclick = closeDialog;
+  $("dYes").onclick = async () => {
+    const chosen = {};
+    document.querySelectorAll("#rbody select").forEach((s) => chosen[s.dataset.email] = s.value);
+    closeDialog();
+    if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length)} companies get a real e-mail.`, "Start sending", true))) return;
+    post("/api/start", {specialties: chosen});
+  };
+}
+
+/* ---------- Bereiche page ---------- */
+async function loadBereich(key) {
+  if (!S) return;
+  $("blist").innerHTML = S.bereiche.map((b) => `<button class="tile" data-key="${esc(b.key)}" aria-pressed="${b.key === key}">
+    <b>${esc(b.name)}</b><div class="st ${b.ready ? "ok" : "no"}">${b.ready ? "Ready" : "Missing: " + esc(b.missing.join(", "))}</div></button>`).join("");
+  document.querySelectorAll("#blist .tile").forEach((t) => t.onclick = () => loadBereich(t.dataset.key));
+  if (!key) return;
+  editing = key;
+  let d;
+  try { d = await api("/api/bereich?key=" + encodeURIComponent(key)); } catch (e) { return; }
+  const st = Object.fromEntries(d.status.map((s) => [s.name, s]));
+  const file = (kind, title, s, hint) => `<div class="file"><div class="grow"><b>${title}</b><span>${s ? (s.ok ? "✓ " : "✕ ") + esc(s.value) : ""}${hint ? " · " + hint : ""}</span></div>
+    <button class="btn" data-kind="${kind}">${s && s.ok ? "Replace …" : "Choose …"}</button></div>`;
+  $("editor").innerHTML = `<h2>${esc(d.name)}</h2>
+    <div class="status">${d.status.map((s) => `<span class="pill ${s.ok ? "ok" : "no"}">${esc(s.name)}: ${esc(s.value)}</span>`).join("")}</div>
+    ${d.note ? `<div class="note warn" style="margin:-8px 0 16px">${esc(d.note)}</div>` : ""}
+    <div class="files">${file("basis", "Base PDF", st["base PDF"], "without the Anschreiben")}${file("unterschrift", "Signature", st["signature"], "PNG or JPG")}</div>
+    <div class="form">
+      <label for="fName">Name in the app</label><input id="fName" value="${esc(d.fields.name)}">
+      <label for="fTitel">Job title</label><input id="fTitel" value="${esc(d.fields.titel)}">
+      <label for="fSubject">Subject in the letter</label><input id="fSubject" value="${esc(d.fields.subject)}">
+      <label for="fMail">E-mail subject</label><input id="fMail" value="${esc(d.fields.mail_subject)}">
+      <label for="fWord">Word in the PDF name</label><input id="fWord" value="${esc(d.fields.file_word)}">
+      <label for="fPos">Anschreiben on page</label><input id="fPos" type="number" min="1" value="${d.letter_position}" style="width:90px">
+    </div>
+    <div class="field-title"><span>Anschreiben (after the salutation; empty line = new paragraph)</span><span>${d.elektro ? "{dass_sie} {moeglichkeit} {tun} {warum} {titel} are filled per specialty" : "{firma} {ort} {titel} are filled in"}</span></div>
+    <textarea class="letter" id="fLetter">${esc(d.letter)}</textarea>
+    <div class="field-title"><span>Anlagen (one per line)</span></div>
+    <textarea class="anl" id="fAnl">${esc(d.anlagen)}</textarea>
+    <div class="actions"><button class="btn primary" id="bSave">Save</button><button class="btn" id="bPrev">Preview PDF</button><button class="btn ghost" id="bOpen">Open folder</button></div>`;
+  document.querySelectorAll("#editor [data-kind]").forEach((b) => b.onclick = () => post("/api/bereich/file", {key, kind: b.dataset.kind}).then(() => setTimeout(() => loadBereich(key), 300)));
+  const values = () => ({key, fields: {name: $("fName").value, titel: $("fTitel").value, subject: $("fSubject").value,
+    mail_subject: $("fMail").value, file_word: $("fWord").value}, letter: $("fLetter").value, anlagen: $("fAnl").value,
+    letter_position: +$("fPos").value || 1});
+  $("bSave").onclick = () => post("/api/bereich/save", values()).then(() => setTimeout(() => loadBereich(key), 300));
+  $("bPrev").onclick = async () => { await api("/api/bereich/save", values()).catch(() => null); post("/api/bereich/preview", {key}); };
+  $("bOpen").onclick = () => post("/api/bereich/open", {key});
+}
+$("bNew").onclick = () => {
+  dialog(`<h3>New Bereich</h3><p>For example "Mechatroniker". It gets its own letter, base PDF and signature.</p>
+    <input type="text" id="nName" style="width:100%;margin-top:8px"><div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Create</button></div>`);
+  $("nName").focus();
+  $("dNo").onclick = closeDialog;
+  $("dYes").onclick = async () => { const name = $("nName").value; closeDialog(); const d = await post("/api/bereich/new", {name}); if (d) { await refresh(); loadBereich(d.key); } };
+};
+$("bImport").onclick = () => post("/api/bereich/import").then(() => setTimeout(() => loadBereich(editing), 300));
+
+/* ---------- History ---------- */
+let hrows = [];
+async function loadHistory() {
+  try { hrows = (await api("/api/history")).rows; } catch (e) { return; }
+  drawHistory();
+}
+function drawHistory() {
+  const q = $("hq").value.toLowerCase();
+  const rows = hrows.filter((r) => !q || (r.company + r.to + r.subject + r.pdf).toLowerCase().includes(q));
+  $("hbody").innerHTML = rows.length ? rows.map((r) => `<tr><td class="num">${esc(r.time)}</td>
+    <td><span class="pill ${r.status === "success" || r.sent ? "ok" : r.status === "failed" ? "no" : ""}" style="${r.status === "dry_run" ? "background:var(--amber-wash);color:var(--amber-deep)" : ""}">${esc(r.label)}</span></td>
+    <td class="c">${esc(r.company)}</td><td>${esc(r.to)}</td><td>${esc(r.subject)}</td></tr>`).join("")
+    : `<tr><td colspan="5"><div class="empty">Nothing yet.</div></td></tr>`;
+}
+$("hq").oninput = drawHistory;
+$("hReload").onclick = loadHistory;
+
+$("scrim").onclick = (e) => { if (e.target === $("scrim")) closeDialog(); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDialog(); });
+
+refresh();
+setInterval(refresh, 1000);
+setInterval(() => api("/api/ping", {}).catch(() => {}), 30000);
+</script>
+</body>
+</html>

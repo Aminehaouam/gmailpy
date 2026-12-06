@@ -202,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     parser.add_argument("--data-dir", help="folder for settings, token, history and logs")
     parser.add_argument("--minimized", action="store_true", help="start with the window minimized")
+    parser.add_argument("--classic", action="store_true", help="open the classic window instead of the new one")
     args = parser.parse_args(argv)
 
     if args.data_dir:
@@ -240,10 +241,21 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         from database import Database
-        from gui import App
 
         config = Config.load(paths)
         db = Database(paths.database_file)
+        classic = args.classic or bool(config.data.get("classic_window", False))
+        if not classic:
+            from webapp import run_web
+            try:
+                outcome = run_web(config, db, force_dry_run=args.dry_run)
+            except Exception:
+                log.exception("New window failed - opening the classic window")
+                outcome = "classic"
+            if outcome != "classic":
+                return 0
+            config = Config.load(paths)          # settings changed in the new window
+        from gui import App
         app = App(config, db, force_dry_run=args.dry_run)
         if args.minimized:
             app.iconify()

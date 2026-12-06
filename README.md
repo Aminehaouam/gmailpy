@@ -377,7 +377,22 @@ files automatically*) from `Bewerbungs_App.html` or a
 Downloads or Documents. Nothing personal is part of the program; the fonts
 (Carlito, SIL Open Font License) are included.
 
-### Apply page (first tab, 1.10)
+### New window (1.14)
+
+The app now opens in its own window built like a web page (Microsoft Edge or
+Chrome in app mode, no tabs or address bar; otherwise the default browser).
+Three pages in the sidebar: **Send applications** (steps 1–4 on the left,
+the run on the right: Really send, Start, Pause, Stop, progress, results),
+**Letters & files** (each Bereich: base PDF, signature, letter, Anlagen,
+preview) and **History**. Gmail and the mode (test run / sending) are always
+shown at the bottom of the sidebar. Everything uses the same code as before
+(company choice, letters, draft → attach → verify → send, daily limit,
+pause). The page only answers on 127.0.0.1 with a random key.
+
+The old window is still there: *Classic window* at the bottom of the
+sidebar, or start with `main.py --classic`.
+
+### Apply page of the classic window (1.10)
 
 The app has four tabs: **▶ Apply**, **Bereiche (letters & files)**,
 **History** and **More** (single PDF → draft, folder of PDFs / run details,

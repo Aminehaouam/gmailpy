@@ -9,7 +9,13 @@ on Windows they run directly). Expected: all tests pass.
 1. **Bewerbung Attach Assistant** (root folder, `main.py`, version in `config.py`)
    - Attaches the application PDF to the matching Gmail draft and sends it
      (Gmail API, OAuth, token encrypted with DPAPI).
-   - Tabs (1.10): *▶ Apply* (whole workflow on one page: steps 1–4 left,
+   - Default window (1.14): `webapp.py` (local HTTP server + token, `Run`
+     drives CsvRunner in a thread, `Controller` = everything the page can do)
+     and `web/index.html` (own design: navy sidebar, Fraunces + Manrope in
+     `web/fonts`, OFL). Opens in Edge/Chrome app mode with its own profile in
+     the data folder. Tests: `tests/test_webapp.py`. `--classic` or the
+     sidebar link opens the Tk window (`gui.py`).
+   - Classic window tabs (1.10): *▶ Apply* (whole workflow on one page: steps 1–4 left,
      5 Go + progress + results right), *Bereiche*, *History*, *More*
      (single PDF → draft, folder of PDFs / run details, activity log).
    - Run from CSV (`pflege_csv.py`): input is the CSV of the finder app

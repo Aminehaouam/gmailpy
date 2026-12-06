@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 APP_NAME = "Bewerbung Attach Assistant"
 APP_ID = "BewerbungAttachAssistant"
-APP_VERSION = "1.13.0"
+APP_VERSION = "1.14.0"
 
 # The only OAuth scope the application requests.
 #

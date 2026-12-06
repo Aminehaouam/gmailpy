@@ -746,3 +746,43 @@ def elektroniker_v3(folder: str = "") -> "Bereich":
                               r"stadtwerke|netz|industrie",
                    exclude=r"informationselektronik", letter_position=1, specialty_mode="elektro",
                    exclude_ad_title=True, version=ELEKTRO_VERSION, anlagen_inline=False, folder=folder)
+
+
+# --------------------------------------------------------------------------
+# Lists: which Bereich a file belongs to, names of curated files
+# --------------------------------------------------------------------------
+
+def guess_bereich(bereiche: list["Bereich"], filename: str) -> "Bereich | None":
+    """The Bereich a list belongs to, from its file name (None = unclear)."""
+    name = filename.lower()
+    for b in sorted(bereiche, key=lambda b: -len(b.file_word)):     # our own curated files say it exactly
+        if f"_{b.file_word.lower()}_kuratiert" in name:
+            return b
+    if "elektro" in name and re.search(r"(?<![a-z])jobs?(?![a-z])", name.replace("_", " ").replace("-", " ")):
+        job = next((b for b in bereiche if b.key == "elektroniker_job"), None)
+        if job is not None:
+            return job
+    for b in bereiche:
+        if b.key == "elektroniker_job":
+            continue
+        words = {b.key, b.file_word.lower(), b.name.lower().split()[0]}
+        if b.key == "elektroniker":
+            words.add("elektro")
+        if b.key == "gastronomie":
+            words |= {"gastro", "hotel"}
+        if any(w and w in name for w in words):
+            return b
+    return None
+
+
+def curated_paths(csv_path: Path, bereich: "Bereich", bereiche: list["Bereich"]) -> tuple[Path, Path]:
+    """<list>_<Bereich>_kuratiert.xlsx/.csv next to the list - one pair per
+    Bereich, so curating for Elektroniker never replaces the Pflege file."""
+    csv_path = Path(csv_path)
+    stem = re.sub(r"_kuratiert$", "", csv_path.stem, flags=re.IGNORECASE)
+    for b in sorted(bereiche, key=lambda b: -len(b.file_word)):
+        if stem.lower().endswith("_" + b.file_word.lower()):
+            stem = stem[:-len(b.file_word) - 1]
+            break
+    base = f"{stem}_{bereich.file_word}_kuratiert"
+    return csv_path.with_name(base + ".xlsx"), csv_path.with_name(base + ".csv")

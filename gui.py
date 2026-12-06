@@ -32,7 +32,7 @@ from typing import Any, Callable
 
 from auto_sender import AUTH, DRY_RUN, IDLE, PROBLEM, SENT, WAITING, AutoResult, AutoSender
 from bulk_runner import STATE_TEXT as BULK_STATE_TEXT, BulkRunner
-from bereiche import BereichStore, is_missing
+from bereiche import curated_paths, guess_bereich, BereichStore, is_missing
 from pflege_csv import PRIORITIES, CsvRunner, curate, read_csv, write_curated_csv, write_workbook
 from attachment_manager import (
     AttachError,
@@ -1284,26 +1284,7 @@ class App(tk.Tk):
         self._start_list_changed()
 
     def _bereich_from_name(self, filename: str):
-        name = filename.lower()
-        bereiche = self.bereiche.all()
-        for b in sorted(bereiche, key=lambda b: -len(b.file_word)):     # our own curated files say it exactly
-            if f"_{b.file_word.lower()}_kuratiert" in name:
-                return b
-        if "elektro" in name and re.search(r"(?<![a-z])jobs?(?![a-z])", name.replace("_", " ").replace("-", " ")):
-            job = next((b for b in bereiche if b.key == "elektroniker_job"), None)
-            if job is not None:
-                return job
-        for b in bereiche:
-            if b.key == "elektroniker_job":
-                continue
-            words = {b.key, b.file_word.lower(), b.name.lower().split()[0]}
-            if b.key == "elektroniker":
-                words.add("elektro")
-            if b.key == "gastronomie":
-                words |= {"gastro", "hotel"}
-            if any(w and w in name for w in words):
-                return b
-        return None
+        return guess_bereich(self.bereiche.all(), filename)
 
     def _start_one_per_org_toggled(self) -> None:
         self.config_obj.data["one_per_organisation"] = bool(self.one_per_org_var.get())
@@ -1630,15 +1611,7 @@ class App(tk.Tk):
         self.worker.submit(store.auto_import, done)
 
     def _curated_paths(self, csv_path: Path, bereich) -> tuple[Path, Path]:
-        """<list>_<Bereich>_kuratiert.xlsx/.csv next to the list - one pair per
-        Bereich, so curating for Elektroniker never replaces the Pflege file."""
-        stem = re.sub(r"_kuratiert$", "", csv_path.stem, flags=re.IGNORECASE)
-        for b in sorted(self.bereiche.all(), key=lambda b: -len(b.file_word)):
-            if stem.lower().endswith("_" + b.file_word.lower()):
-                stem = stem[:-len(b.file_word) - 1]
-                break
-        base = f"{stem}_{bereich.file_word}_kuratiert"
-        return csv_path.with_name(base + ".xlsx"), csv_path.with_name(base + ".csv")
+        return curated_paths(csv_path, bereich, self.bereiche.all())
 
     def _list_fits(self, csv_path: Path, bereich) -> bool:
         """False (after asking) when the file name says it is a list of
