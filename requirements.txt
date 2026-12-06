@@ -13,3 +13,6 @@ reportlab>=4,<6
 pypdf>=4,<8
 pillow>=10,<14
 openpyxl>=3.1,<4
+# The app's own window on Windows (WebView2, BSD license); without it the app
+# falls back to an Edge/Chrome window.
+pywebview>=5.3,<7; sys_platform == "win32"

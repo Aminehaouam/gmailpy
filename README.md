@@ -113,7 +113,11 @@ The installer does everything automatically:
 Alternatively download the ZIP (green **Code** button → *Download ZIP*, on the
 branch shown in the URL above), extract it and double-click **`Install.bat`**.
 Running the installer again later updates the program; your settings, Gmail
-authorization and history are kept. Then continue with
+authorization and history are kept. From 1.15 on it is easier: when a new
+version is out, an **Update** card appears in the sidebar of the app (classic
+window: *Help → Update the app*). One click closes the app, installs the new
+version in a small window and opens the app again. `Update.bat` in the
+program folder does the same if the app does not start. Then continue with
 [section 5](#5-creating-google-oauth-credentials).
 
 The manual steps below are only needed if you prefer to install by hand.
@@ -379,8 +383,12 @@ Downloads or Documents. Nothing personal is part of the program; the fonts
 
 ### New window (1.14)
 
-The app now opens in its own window built like a web page (Microsoft Edge or
-Chrome in app mode, no tabs or address bar; otherwise the default browser).
+The app now opens in its own window built like a web page. Since 1.15 this is
+a real app window (pywebview, using the WebView2 component that is part of
+Windows 10/11): no Edge window, no browser profile, no extensions, nothing is
+downloaded at start. Only if that is not possible does it fall back to Edge or
+Chrome in app mode (with extensions, sync and component downloads switched
+off).
 Three pages in the sidebar: **Send applications** (steps 1–4 on the left,
 the run on the right: Really send, Start, Pause, Stop, progress, results),
 **Letters & files** (each Bereich: base PDF, signature, letter, Anlagen,

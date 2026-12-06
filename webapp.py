@@ -1,14 +1,15 @@
 """Web window for Bewerbung Attach Assistant.
 
 The interface is one HTML page (web/index.html) served from 127.0.0.1 with a
-random token, shown in its own window (Microsoft Edge or Chrome in app mode,
+random token, shown in the app's own window (pywebview = WebView2 on
+Windows; if that is missing: Edge/Chrome in app mode without extensions,
 otherwise the default browser).  Everything it does goes through the same
 code as the classic window: company choice and letters (pflege_csv,
 bereiche), Gmail (gmail_client, attachment_manager) and the history database.
 
 Safety is unchanged: nothing is sent in test mode, every e-mail goes through
 CsvRunner (draft -> attach -> verify -> send) and the daily limit / pause
-between e-mails apply.  File dialogs run on the main thread (Tk, hidden).
+between e-mails apply.  File dialogs belong to the app window (or a hidden Tk root).
 """
 from __future__ import annotations
 
@@ -230,6 +231,10 @@ class Controller:
         self.gmail_state = "disconnected"          # disconnected / connecting / connected / expired
         self.gmail_note = ""
         self.run: Run | None = None
+        import updater
+        self.updater = updater
+        self._update_info: dict[str, Any] | None = None
+        self._update_lock = threading.Lock()
         self.analysis: dict[str, Any] = {}
         self._analysis_id = 0
         self.notices: list[dict[str, Any]] = []
@@ -685,6 +690,21 @@ class Controller:
         return {"ok": True, "message": (f"Imported: {', '.join(done)}" if done else "Nothing new found.")}
 
     # -- history -------------------------------------------------------------------
+    # -- update ---------------------------------------------------------------
+
+    def update_check(self) -> dict[str, Any]:
+        """Asks GitHub once per session (the page calls it after loading)."""
+        with self._update_lock:
+            if self._update_info is None or self._update_info.get("offline"):
+                self._update_info = self.updater.check()
+            return self._update_info
+
+    def start_update(self) -> None:
+        try:
+            self.updater.start_update()
+        except RuntimeError as exc:
+            raise UserError(str(exc)) from None
+
     def history(self) -> dict[str, Any]:
         rows = []
         for r in self.db.list_history(limit=500):
@@ -781,7 +801,7 @@ class Dialogs:
 
 def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPServer, str, str]:
     token = secrets.token_urlsafe(24)
-    state = {"last_ping": time.time(), "classic": False}
+    state = {"last_ping": time.time(), "classic": False, "quit": False}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:           # quiet
@@ -825,6 +845,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/state": controller.state,
                 "/api/review": controller.review,
                 "/api/history": controller.history,
+                "/api/update": controller.update_check,
                 "/api/bereich": lambda: controller.bereich_detail(query.get("key", "")),
             }
             self._dispatch(routes.get(url.path))
@@ -846,8 +867,16 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 state["classic"] = True
                 return {"ok": True}
 
+            def update() -> dict[str, Any]:
+                if c.run is not None and c.run.active:
+                    raise UserError("Stop the run first.")
+                c.start_update()
+                state["quit"] = True
+                return {"ok": True}
+
             routes: dict[str, Callable[[], Any]] = {
                 "/api/ping": lambda: {"ok": True},
+                "/api/update": update,
                 "/api/gmail/connect": lambda: c.connect_gmail(True),
                 "/api/gmail/credentials": c.choose_credentials,
                 "/api/gmail/disconnect": c.disconnect_gmail,
@@ -911,6 +940,17 @@ def find_browser() -> str | None:
     return next((str(p) for p in candidates if p.is_file()), None)
 
 
+QUIET_BROWSER_FLAGS = [
+    # Fallback window only (no pywebview): no first-run pages, extensions,
+    # sync, component downloads or background traffic.
+    "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-component-extensions-with-background-pages",
+    "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
+    "--disable-breakpad", "--no-pings", "--disable-domain-reliability", "--metrics-recording-only",
+    "--disable-features=Translate,msEdgeShopping,msEdgeCollections,EdgeCollections,msUndersideButton,"
+    "msImplicitSignin,msEdgeSidebarV2,msEdgeWelcomePage",
+]
+
+
 def open_window(url: str, profile_dir: Path) -> subprocess.Popen | None:
     browser = find_browser()
     if browser is None:
@@ -921,24 +961,90 @@ def open_window(url: str, profile_dir: Path) -> subprocess.Popen | None:
     # Own profile folder: a separate browser process that lives exactly as
     # long as the window (so closing the window ends the app).
     return subprocess.Popen([browser, f"--app={url}", f"--user-data-dir={profile_dir}", "--window-size=1440,920",
-                             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+                             *QUIET_BROWSER_FLAGS])
 
 
-def run_web(config: Config, db, *, force_dry_run: bool = False) -> str:
-    """Serve the page and keep the main thread for dialogs until the window
-    is closed.  Returns "classic" when the user asked for the classic window."""
-    controller = Controller(config, db, force_dry_run=force_dry_run)
-    if controller.token_store.exists():
-        controller.connect_gmail(interactive=False)
-    controller.analyse()
-    threading.Thread(target=lambda: controller.bereiche.auto_import(), daemon=True, name="import").start()
-    httpd, url, _token = make_server(controller, int(os.environ.get("BEWERBUNG_WEB_PORT", "0")))
-    log.info("Web window at %s", url.split("?")[0])
-    window = open_window(url, config.paths.root / "window_profile")
-    started = time.time()
-    state = httpd.app_state                             # type: ignore[attr-defined]
+def _webview_types(types) -> tuple[str, ...]:
+    """Tk file types [("CSV", "*.csv")] -> pywebview ("CSV (*.csv)",)."""
+    import re
+    return tuple(f"{re.sub(r'[^\w ]', ' ', label).strip() or 'Files'} ({';'.join(pattern.split())})"
+                 for label, pattern in types)
+
+
+class WebviewDialogs:
+    """File dialogs of the app window itself (pywebview); any thread may ask."""
+
+    def __init__(self, window) -> None:
+        self.window = window
+
+    @staticmethod
+    def _first(result) -> str:
+        if not result:
+            return ""
+        return str(result if isinstance(result, str) else result[0])
+
+    def _kind(self, name: str):
+        import webview
+        dialog = getattr(webview, "FileDialog", None)
+        return getattr(dialog, name) if dialog is not None else getattr(webview, f"{name}_DIALOG")
+
+    def open_file(self, title: str, types, initial: str | None = None) -> str:
+        return self._first(self.window.create_file_dialog(self._kind("OPEN"), directory=initial or "",
+                                                          file_types=_webview_types(types)))
+
+    def save_file(self, title: str, initial_name: str, types) -> str:
+        return self._first(self.window.create_file_dialog(self._kind("SAVE"), save_filename=initial_name,
+                                                          file_types=_webview_types(types)))
+
+    def process(self, timeout: float = 0.3) -> None:
+        time.sleep(timeout)
+
+    def close(self) -> None:
+        pass
+
+
+def load_webview():
+    """pywebview if it is installed and not switched off (None otherwise)."""
+    if os.environ.get("BEWERBUNG_BROWSER_WINDOW") == "1":
+        return None
     try:
-        while not state["classic"]:
+        import webview
+    except Exception:                                   # noqa: BLE001 - not installed / no GUI backend
+        return None
+    return webview
+
+
+def _native_window(webview, url: str, controller: Controller, state: dict, storage: Path) -> None:
+    """The app's own window (WebView2 on Windows): no browser, no profile,
+    no extensions.  Blocks the main thread until the window is closed."""
+    window = webview.create_window(f"{APP_NAME} {APP_VERSION}", url, width=1440, height=920,
+                                   min_size=(980, 640), background_color="#f5f1e8", text_select=True)
+    closed = threading.Event()
+    window.events.closed += lambda *_: closed.set()
+    browser_dialogs, controller.dialogs = controller.dialogs, WebviewDialogs(window)
+
+    def watch() -> None:                                # runs in a pywebview thread
+        while not closed.wait(0.3):
+            if state["classic"] or state["quit"]:
+                time.sleep(0.4)                         # let the page show its last message
+                window.destroy()
+                return
+
+    storage.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, Any] = {"private_mode": False, "storage_path": str(storage)}
+    if sys.platform == "win32":
+        kwargs["gui"] = "edgechromium"
+    try:
+        webview.start(watch, **kwargs)
+    finally:
+        browser_dialogs.close()
+
+
+def _browser_window(url: str, controller: Controller, state: dict, profile: Path) -> None:
+    window = open_window(url, profile)
+    started = time.time()
+    try:
+        while not (state["classic"] or state["quit"]):
             controller.dialogs.process(0.3)
             if window is not None and window.poll() is not None:
                 if time.time() - started < 10:
@@ -948,13 +1054,39 @@ def run_web(config: Config, db, *, force_dry_run: bool = False) -> str:
             if window is None and time.time() - state["last_ping"] > 120:
                 break                                   # browser tab closed
     finally:
+        if window is not None and window.poll() is None:
+            window.terminate()
+
+
+def run_web(config: Config, db, *, force_dry_run: bool = False) -> str:
+    """Serve the page and show it in the app's own window until it is closed.
+    Returns "classic" when the user asked for the classic window."""
+    controller = Controller(config, db, force_dry_run=force_dry_run)
+    if controller.token_store.exists():
+        controller.connect_gmail(interactive=False)
+    controller.analyse()
+    threading.Thread(target=lambda: controller.bereiche.auto_import(), daemon=True, name="import").start()
+    httpd, url, _token = make_server(controller, int(os.environ.get("BEWERBUNG_WEB_PORT", "0")))
+    state = httpd.app_state                             # type: ignore[attr-defined]
+    log.info("Web window at %s", url.split("?")[0])
+    webview = load_webview()
+    try:
+        shown = False
+        if webview is not None:
+            try:
+                _native_window(webview, url, controller, state, config.paths.root / "window_storage")
+                shown = True
+            except Exception:                           # noqa: BLE001 - e.g. WebView2 runtime missing
+                log.exception("App window failed - using the browser window instead")
+                controller.dialogs = Dialogs()
+        if not shown:
+            _browser_window(url, controller, state, config.paths.root / "window_profile")
+    finally:
         if controller.run is not None:
             controller.run.stop()
             deadline = time.time() + 60
             while controller.run.in_flight and time.time() < deadline:   # finish the current e-mail
                 time.sleep(0.2)
-        if window is not None and window.poll() is None:
-            window.terminate()
         httpd.shutdown()
         controller.dialogs.close()
     return "classic" if state["classic"] else "closed"

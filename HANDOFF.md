@@ -12,8 +12,11 @@ on Windows they run directly). Expected: all tests pass.
    - Default window (1.14): `webapp.py` (local HTTP server + token, `Run`
      drives CsvRunner in a thread, `Controller` = everything the page can do)
      and `web/index.html` (own design: navy sidebar, Fraunces + Manrope in
-     `web/fonts`, OFL). Opens in Edge/Chrome app mode with its own profile in
-     the data folder. Tests: `tests/test_webapp.py`. `--classic` or the
+     `web/fonts`, OFL). Opens in its own pywebview window (WebView2, 1.15;
+     file dialogs = `WebviewDialogs`); fallback: Edge/Chrome app mode with
+     `QUIET_BROWSER_FLAGS` and its own profile in the data folder. Update:
+     `updater.py` compares `APP_VERSION` with GitHub, the Update button runs
+     install.ps1 with BEWERBUNG_UPDATE_DIR/PID (waits, installs, restarts). Tests: `tests/test_webapp.py`. `--classic` or the
      sidebar link opens the Tk window (`gui.py`).
    - Classic window tabs (1.10): *▶ Apply* (whole workflow on one page: steps 1–4 left,
      5 Go + progress + results right), *Bereiche*, *History*, *More*

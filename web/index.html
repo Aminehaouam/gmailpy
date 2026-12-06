@@ -68,6 +68,8 @@ nav svg { flex: none; opacity: .9; }
 .dot.live { background: #ff7f73; box-shadow: 0 0 0 3px rgba(255, 127, 115, .2); }
 .side-card .link { margin-top: 8px; border: 0; background: transparent; color: var(--amber-2); padding: 0; font-weight: 700;
   font-size: 13px; }
+.side-card.update { border-color: rgba(234, 163, 60, .45); }
+.side-card .why { margin-top: 6px; color: var(--on-ink-3); font-size: 12px; white-space: normal; }
 .side-foot { color: var(--on-ink-3); font-size: 12px; padding: 4px 4px 0; display: flex; justify-content: space-between; }
 .side-foot button { border: 0; background: none; color: var(--on-ink-3); padding: 0; font-size: 12px; text-decoration: underline; }
 
@@ -287,6 +289,11 @@ td.c { font-weight: 700; }
     <div class="side-card">
       <div class="label">Mode</div>
       <div class="value" id="sMode"><i class="dot warn"></i><span>Test run</span></div>
+    </div>
+    <div class="side-card update" id="sUpdate" hidden>
+      <div class="label">Update</div>
+      <div class="value" id="sUpdateText"><i class="dot ok"></i><span></span></div>
+      <button class="link" id="sUpdateBtn">Update now</button>
     </div>
     <div class="side-foot"><span id="ver"></span><button id="classic" title="The old window with all tools">Classic window</button></div>
   </div>
@@ -705,7 +712,27 @@ $("hReload").onclick = loadHistory;
 $("scrim").onclick = (e) => { if (e.target === $("scrim")) closeDialog(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDialog(); });
 
+/* ---------- update ---------- */
+let upd = null;
+async function checkUpdate() {
+  try { upd = await api("/api/update"); } catch (e) { return; }
+  if (!upd.available) return;
+  $("sUpdate").hidden = false;
+  $("sUpdateText").querySelector("span").textContent = "Version " + upd.latest + " is ready";
+  $("sUpdateBtn").hidden = !upd.can;
+  if (!upd.can) $("sUpdate").insertAdjacentHTML("beforeend", `<div class="why">${esc(upd.why)}</div>`);
+}
+$("sUpdateBtn").onclick = async () => {
+  if (S && S.running) { toast("Stop the run first, then update.", "error"); return; }
+  if (!(await confirmBox("Update to version " + upd.latest + "?",
+      "The app closes, a small window installs the new version (about a minute) and the app opens again. Your settings, lists, letters and Gmail sign-in stay.", "Update now"))) return;
+  if (await post("/api/update")) {
+    document.body.innerHTML = `<div style="grid-column:1/-1;display:grid;place-items:center;text-align:center;font:600 20px var(--display)">Updating …<br><span style="font:500 15px var(--body)">The app opens again in about a minute.</span></div>`;
+  }
+};
+
 refresh();
+setTimeout(checkUpdate, 1500);
 setInterval(refresh, 1000);
 setInterval(() => api("/api/ping", {}).catch(() => {}), 30000);
 </script>

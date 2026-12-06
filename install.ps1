@@ -21,6 +21,11 @@ $AppName      = "Bewerbung Attach Assistant"
 $RepoZipUrl   = "https://codeload.github.com/Aminehaouam/gmailpy/zip/refs/heads/claude/great-brown-eyx5q1"
 $PythonUrl    = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
 $DefaultDir   = Join-Path $env:USERPROFILE "BewerbungAttachAssistant"
+# Set by the app's Update button: install into that folder, wait for the app
+# to close first, and start it again without asking.
+$UpdateDir    = $env:BEWERBUNG_UPDATE_DIR
+$UpdatePid    = $env:BEWERBUNG_UPDATE_PID
+$IsUpdate     = [bool]$UpdateDir
 
 function Step($text)  { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }
 function Ok($text)    { Write-Host "    $text" -ForegroundColor Green }
@@ -29,6 +34,7 @@ function Info($text)  { Write-Host "    $text" }
 function Fail($text) {
     Write-Host ""
     Write-Host "INSTALLATION FAILED: $text" -ForegroundColor Red
+    if ($IsUpdate) { Write-Host "Your old version is still there; start it with the Desktop icon." }
     Write-Host "Please send a screenshot of this window if you need help."
     Read-Host "Press Enter to close"
     exit 1
@@ -68,6 +74,14 @@ function Find-Python {
 
 Write-Host "$AppName - installer" -ForegroundColor White
 Write-Host "Nothing is sent anywhere; this only installs the program on this PC."
+if ($IsUpdate) {
+    Write-Host "Updating $UpdateDir" -ForegroundColor White
+    if ($UpdatePid) {
+        Step "Waiting for the app to close"
+        Wait-Process -Id ([int]$UpdatePid) -Timeout 120 -ErrorAction SilentlyContinue
+        Ok "Closed"
+    }
+}
 
 Step "Checking for Python 3.11 or newer"
 $python = Find-Python
@@ -94,11 +108,11 @@ if ($python) {
 # --------------------------------------------------------------------------
 Step "Getting the application files"
 $here = $PSScriptRoot
-if ($here -and (Test-Path (Join-Path $here "main.py")) -and (Test-Path (Join-Path $here "requirements.txt"))) {
+if (-not $IsUpdate -and $here -and (Test-Path (Join-Path $here "main.py")) -and (Test-Path (Join-Path $here "requirements.txt"))) {
     $AppDir = $here
     Ok "Using the files in $AppDir"
 } else {
-    $AppDir = $DefaultDir
+    $AppDir = if ($IsUpdate) { $UpdateDir } else { $DefaultDir }
     $zip = Join-Path $env:TEMP "bewerbung-attach-assistant.zip"
     $tmp = Join-Path $env:TEMP "bewerbung-attach-assistant-extract"
     try { Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zip -UseBasicParsing }
@@ -155,6 +169,14 @@ foreach ($lnkPath in $targets) {
     $lnk.Save()
 }
 Ok "Desktop and Start menu shortcut: $AppName"
+
+if ($IsUpdate) {
+    Write-Host ""
+    Write-Host "UPDATE COMPLETE - the app starts again." -ForegroundColor Green
+    Start-Process -FilePath $venvPyw -ArgumentList "`"$(Join-Path $AppDir 'main.py')`"" -WorkingDirectory $AppDir
+    Start-Sleep -Seconds 3
+    return
+}
 
 Write-Host ""
 Write-Host "INSTALLATION COMPLETE" -ForegroundColor Green

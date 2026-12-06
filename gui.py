@@ -891,6 +891,7 @@ class App(tk.Tk):
         menubar.add_cascade(label="Gmail", menu=gmail_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="How it works", command=self._show_help)
+        help_menu.add_command(label="Update the app ...", command=self._update_app)
         help_menu.add_command(label="About", command=self._show_about)
         menubar.add_cascade(label="Help", menu=help_menu)
         self.configure(menu=menubar)
@@ -3273,6 +3274,28 @@ class App(tk.Tk):
             "Gmail drafts using the official Gmail API.\n\nIt sends e-mails only if you enable sending, never deletes drafts "
             f"and never modifies your PDF files.\n\nData folder:\n{self.paths.root}",
             title="About")
+
+    def _update_app(self) -> None:
+        import updater
+        self.configure(cursor="watch")
+        self.update_idletasks()
+        try:
+            info = updater.check()
+        finally:
+            self.configure(cursor="")
+        if info["offline"]:
+            self.show_info("GitHub could not be reached. Check the internet connection.", title="Update")
+        elif not info["available"]:
+            self.show_info(f"You have the newest version ({APP_VERSION}).", title="Update")
+        elif not info["can"]:
+            self.show_info(f"Version {info['latest']} is ready.\n\n{info['why']}", title="Update")
+        elif self.busy:
+            self.show_info("Something is still running. Update when it has finished.", title="Update")
+        elif self.ask_yes_no(f"Update from {APP_VERSION} to {info['latest']}?\n\nThe app closes, a small window installs "
+                             "the new version (about a minute) and the app opens again. Settings, lists, letters "
+                             "and the Gmail sign-in stay."):
+            updater.start_update()
+            self._on_close()
 
     def _on_close(self) -> None:
         if self.busy and not self.ask_yes_no(

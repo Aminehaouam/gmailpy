@@ -245,3 +245,147 @@ def test_webapp_never_talks_to_gmail_directly():
     source = (Path(__file__).resolve().parent.parent / "webapp.py").read_text(encoding="utf-8")
     for forbidden in (".send(", "create_draft", "drafts()", "messages()", "update_draft"):
         assert forbidden not in source, forbidden
+
+
+# -- the app's own window (pywebview) -------------------------------------------------------
+
+class FakeEvent(list):
+    def __iadd__(self, fn):
+        self.append(fn)
+        return self
+
+
+class FakeWebviewWindow:
+    def __init__(self, url):
+        self.url, self.destroyed = url, False
+        self.events = type("E", (), {})()
+        self.events.closed = FakeEvent()
+        self.dialog_answers = []
+        self.dialog_calls = []
+
+    def destroy(self):
+        self.destroyed = True
+        for fn in self.events.closed:
+            fn()
+
+    def create_file_dialog(self, kind, **kwargs):
+        self.dialog_calls.append((kind, kwargs))
+        return self.dialog_answers.pop(0) if self.dialog_answers else None
+
+
+class FakeWebview:
+    class FileDialog:
+        OPEN, SAVE = 10, 30
+
+    def __init__(self, fail=False):
+        self.fail, self.windows, self.start_kwargs = fail, [], None
+
+    def create_window(self, title, url, **kwargs):
+        self.windows.append(FakeWebviewWindow(url))
+        return self.windows[-1]
+
+    def start(self, func, **kwargs):
+        if self.fail:
+            raise RuntimeError("WebView2 runtime missing")
+        import threading
+        self.start_kwargs = kwargs
+        thread = threading.Thread(target=func)
+        thread.start()
+        # the user clicks "Classic window" in the page
+        import urllib.request
+        url = self.windows[0].url
+        base, token = url.split("/?t=")
+        req = urllib.request.Request(base + "/api/classic", data=b"{}", headers={"X-Token": token})
+        urllib.request.urlopen(req, timeout=5).read()
+        thread.join(10)
+
+
+def test_app_window_is_used_instead_of_a_browser(config, db, monkeypatch):
+    import webapp
+    fake = FakeWebview()
+    monkeypatch.setattr(webapp, "load_webview", lambda: fake)
+    monkeypatch.setattr(webapp, "open_window", lambda *a: pytest.fail("no browser window"))
+    assert webapp.run_web(config, db, force_dry_run=True) == "classic"
+    assert fake.windows[0].destroyed and fake.start_kwargs["private_mode"] is False
+    assert not (config.paths.root / "window_profile").exists()
+
+
+def test_browser_window_only_when_the_app_window_fails(config, db, monkeypatch):
+    import webapp
+    used = []
+    monkeypatch.setattr(webapp, "load_webview", lambda: FakeWebview(fail=True))
+    monkeypatch.setattr(webapp, "_browser_window", lambda url, c, state, profile: used.append(type(c.dialogs)))
+    assert webapp.run_web(config, db, force_dry_run=True) == "closed"
+    assert used == [webapp.Dialogs]
+
+
+def test_quiet_browser_flags():
+    import webapp
+    for flag in ("--disable-extensions", "--disable-component-update", "--disable-sync", "--no-first-run"):
+        assert flag in webapp.QUIET_BROWSER_FLAGS
+
+
+def test_app_window_file_dialogs(monkeypatch):
+    import sys
+    import types
+    import webapp
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(FileDialog=FakeWebview.FileDialog))
+    window = FakeWebviewWindow("x")
+    dialogs = webapp.WebviewDialogs(window)
+    window.dialog_answers = [("C:\\liste.csv",), "C:\\report.csv", None]
+    assert dialogs.open_file("t", [("CSV", "*.csv"), ("Images", "*.png *.jpg")]) == "C:\\liste.csv"
+    assert window.dialog_calls[0] == (10, {"directory": "", "file_types": ("CSV (*.csv)", "Images (*.png;*.jpg)")})
+    assert dialogs.save_file("t", "report.csv", [("CSV", "*.csv")]) == "C:\\report.csv"
+    assert window.dialog_calls[1][0] == 30 and window.dialog_calls[1][1]["save_filename"] == "report.csv"
+    assert dialogs.open_file("t", [("CSV", "*.csv")]) == ""
+
+
+# -- update ------------------------------------------------------------------------------------
+
+class FakeUpdater:
+    def __init__(self, latest="9.0.0", can=True):
+        self.latest, self.can, self.started, self.checks = latest, can, 0, 0
+
+    def check(self):
+        self.checks += 1
+        return {"current": "1.0", "latest": self.latest, "available": True, "can": self.can,
+                "why": "" if self.can else "exe", "offline": False}
+
+    def start_update(self):
+        if not self.can:
+            raise RuntimeError("exe")
+        self.started += 1
+
+
+def test_update_check_and_start(web):
+    call, c = web["call"], web["c"]
+    c.updater = FakeUpdater()
+    assert call("/api/update")["latest"] == "9.0.0"
+    call("/api/update")
+    assert c.updater.checks == 1                        # asked GitHub once per session
+    assert call("/api/update", {})["ok"] and c.updater.started == 1
+
+
+def test_no_update_while_a_run_is_active(web, tmp_path):
+    call, c = web["call"], web["c"]
+    c.updater = FakeUpdater()
+    _ready_pflege(c)
+    call("/api/gmail/connect", {})
+    assert wait(lambda: c.gmail is not None)
+    c.set_list(str(_list(tmp_path)))
+    call("/api/options", {"delay": 30})
+    call("/api/start", {})
+    assert wait(lambda: call("/api/state")["run"]["handled"] == 1)
+    assert call("/api/update", {})["error"] == "Stop the run first."
+    call("/api/stop", {})
+    assert c.updater.started == 0
+
+
+def test_updater_versions(monkeypatch):
+    import updater
+    assert updater.parse_version("1.15.0") > updater.parse_version("1.14.10") > updater.parse_version("1.14.9")
+    monkeypatch.setattr(updater, "latest_version", lambda timeout=8.0: "99.0.0")
+    info = updater.check()
+    assert info["available"] and info["latest"] == "99.0.0"
+    monkeypatch.setattr(updater, "latest_version", lambda timeout=8.0: None)
+    assert updater.check()["offline"] and not updater.check()["available"]
