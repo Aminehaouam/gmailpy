@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
-from pflege_csv import ALREADY, CsvRunner, check_pdf, mail_body, pdf_path, read_csv, select_companies  # noqa: E402
+from pflege_csv import DUPLICATE, ALREADY, CsvRunner, check_pdf, mail_body, pdf_path, read_csv, select_companies  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -68,7 +68,8 @@ def test_broad_company_choice():
     by_name = {c.name: c for c in companies}
     assert by_name["Seniorenresidenz Anzeige"].priority == "A" and by_name["Seniorenresidenz Anzeige"].beginn == "2028"
     nord = by_name["Klinikum Nord"]
-    assert nord.priority == "B" and by_name["Klinikum Nord Haus B"].email == "haus-b@klinikum-nord.de"  # own address
+    assert nord.priority == "B" and "Klinikum Nord Haus B" not in by_name     # same domain: one organisation
+    assert "Klinikum Nord Haus B" in skipped[DUPLICATE]
     assert by_name["Pflegeheim Sonne"].priority == "C"
     assert by_name["Pflegeheim Sonne"].anrede == "Sehr geehrte Frau Klein,"
     assert by_name["Pflegeheim Sonne"].line2 == "z. Hd. Frau Petra Klein | Heimleitung"
@@ -79,15 +80,21 @@ def test_broad_company_choice():
     assert [c.priority for c in companies] == sorted(c.priority for c in companies)
 
 
-def test_every_address_is_a_target_unless_one_per_organisation():
+def test_always_one_application_per_organisation():
     data = rows()
-    with_mail = [r for r in data if r["email"] or r["other_emails"] or r["osm_email"]]
-    chosen, skipped = select_companies(data, sent=["bewerbung@schon-beworben.de"])
-    assert "Haus Alt" in {c.name for c in chosen}                                # other address of that org: kept
-    assert len(chosen) == len(with_mail) - len(skipped.get("passt nicht zum Beruf", []))
-    chosen, skipped = select_companies(data, sent=["bewerbung@schon-beworben.de"], one_per_org=True)
-    names = {c.name for c in chosen}
-    assert "Klinikum Nord Haus B" not in names and "Haus Alt" in skipped["schon beworben"]
+    for one_per_org in (False, True):                       # the old switch does not matter any more
+        chosen, skipped = select_companies(data, sent=["bewerbung@schon-beworben.de"], one_per_org=one_per_org)
+        names = {c.name for c in chosen}
+        assert "Klinikum Nord Haus B" not in names and "Haus Alt" in skipped["schon beworben"]
+
+
+def test_same_name_in_the_same_town_is_one_organisation():
+    data = rows()[:1] + [dict(rows()[0], email="info@sonne-zwei.de", name="Pflegeheim Sonne GmbH")]
+    chosen, skipped = select_companies(data)
+    assert len(chosen) == 1 and skipped[DUPLICATE] == ["Pflegeheim Sonne GmbH"]
+    other_town = dict(rows()[0], email="info@sonne-drei.de", address="Weg 1, 79098 Freiburg")
+    chosen, _ = select_companies(rows()[:1] + [other_town])
+    assert len(chosen) == 2                                 # a different home with the same name
 
 
 def test_same_address_twice_is_one_application():
@@ -121,7 +128,11 @@ def test_pdf_has_letter_first_then_base_file(bereich, tmp_path):
     first = pdf_path(tmp_path, company)
     first.write_bytes(data)
     assert pdf_path(tmp_path, company).name.endswith("_2.pdf")                   # never overwritten
-    assert f"bei {company.name} bewerben." in mail_body(company)
+    body = mail_body(company)
+    assert body.startswith(company.anrede + "\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz "
+                                            "als Pflegefachmann ab ")
+    assert body.endswith("Über eine Rückmeldung freue ich mich.\n\nMit freundlichen Grüßen\nAmine Haouam\n"
+                         "+213 778 690 960")
 
 
 def _csv(tmp_path, lines):
@@ -234,10 +245,10 @@ def test_curation_checks_gmail_and_writes_excel(tmp_path):
 
     def sent_check(key):
         checked.append(key)
-        return key == "info@klinikum-nord.de"       # written to outside the app
+        return key == "klinikum-nord.de"            # written to outside the app (any address of the domain)
     curation = curate(data, sent=["info@schon-beworben.de"], sent_check=sent_check)
     names = {c.name for c in curation.companies}
-    assert "Klinikum Nord" not in names and "Klinikum Nord Haus B" in names and curation.gmail_checked
+    assert "Klinikum Nord" not in names and "Klinikum Nord Haus B" not in names and curation.gmail_checked
     assert GMAIL_SENT in curation.row_reasons.values()
     assert len(curation.companies) + len(curation.row_reasons) == len(data)     # every row accounted for
     write_workbook(curation, tmp_path / "k.xlsx")
@@ -281,7 +292,7 @@ def test_job_finder_export_is_read_directly(tmp_path):
     c = by_name["Elektro Muster GmbH"]
     assert c.email == "bewerbung@muster.de" and c.priority == "A"
     assert (c.street, c.city) == ("Hauptstr. 5", "70173 Stuttgart") and c.beginn == "2027"
-    assert c.anrede == "Sehr geehrte Frau Schmidt," and c.line2 == "z. Hd. Frau Dr. Lisa Schmidt | Ausbildungsleitung"
+    assert c.anrede == "Sehr geehrte Frau Schmidt," and c.line2 == "z. Hd. Frau Lisa Schmidt | Ausbildungsleitung"
     assert by_name["Zweite Anzeige GmbH"].email == "jobs@zweite.de"
     assert list(reasons.values()) == [["Ohne Mail AG"]]
     from bereiche import fach_of
@@ -293,11 +304,11 @@ def test_application_address_beats_info_for_elektroniker():
     from bereiche import default_bereiche, elektroniker_job, elektroniker_v3
     row = {"name": "VAF GmbH", "type": "Elektrotechnik", "email": "info@vaf.de",
            "other_emails": "jobs@vaf.de | presse@vaf.de | info@hwk.de", "address": "Str. 1, 73441 Bopfingen"}
-    person = dict(row, name="Hekatron", email="alexander.zimmermann@vaf.de")
+    person = dict(row, name="Hekatron", email="alexander.zimmermann@hekatron.de", other_emails="jobs@hekatron.de")
     for bereich in (elektroniker_v3(), elektroniker_job()):
         companies, _ = select_companies([row, person], **bereich_rules(bereich))
         emails = {c.name: c.email for c in companies}
-        assert emails == {"VAF GmbH": "jobs@vaf.de", "Hekatron": "alexander.zimmermann@vaf.de"}  # a person stays
+        assert emails == {"VAF GmbH": "jobs@vaf.de", "Hekatron": "alexander.zimmermann@hekatron.de"}  # a person stays
     pflege = default_bereiche()[0]
     companies, _ = select_companies([dict(row, name="Pflegeheim Sonne", type="Pflegeheim")], **bereich_rules(pflege))
     assert companies[0].email == "info@vaf.de"                                     # Pflege unchanged
@@ -309,5 +320,5 @@ def test_already_sent_covers_all_own_addresses(tmp_path):
     assert c.own_addresses == ["jobs@vaf.de", "info@vaf.de"]                        # not the Handwerkskammer
     rows = [{"name": "VAF", "type": "Elektrotechnik", "email": "jobs@vaf.de", "other_emails": "info@vaf.de"}]
     asked = []
-    cur = curate(rows, sent_check=lambda a: asked.append(a) or a == "info@vaf.de")
-    assert cur.companies == [] and asked == ["jobs@vaf.de", "info@vaf.de"]
+    cur = curate(rows, sent_check=lambda a: asked.append(a) or a == "vaf.de")
+    assert cur.companies == [] and asked == ["vaf.de"]                              # the whole organisation

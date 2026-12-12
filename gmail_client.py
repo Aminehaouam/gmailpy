@@ -26,9 +26,11 @@ import binascii
 import email
 import email.policy
 import hashlib
+import html
 import io
 import json
 import logging
+import re
 import shutil
 import socket
 import ssl
@@ -39,7 +41,7 @@ from email.header import decode_header, make_header
 from email.utils import getaddresses
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import httplib2
 from google.auth.exceptions import RefreshError, TransportError
@@ -142,11 +144,22 @@ def _wrap_drafts_factory(drafts_factory: Callable[[], Any]) -> Callable[[], Any]
     return drafts
 
 
+def _read_only_get(get: Callable[..., Any]) -> Callable[..., Any]:
+    """messages.get for the bounce check: reading only (metadata or full)."""
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("format", "full") not in ("metadata", "full", "minimal"):
+            raise ForbiddenOperationError("Blocked: only reading messages is permitted.")
+        return get(*args, **kwargs)
+    return wrapper
+
+
 def _wrap_messages_factory(messages_factory: Callable[[], Any]) -> Callable[[], Any]:
-    """Messages: SEARCH only (is there already a sent e-mail to X?).
-    Reading, sending, changing or deleting messages stays impossible."""
+    """Messages: SEARCH (is there already a sent e-mail to X? bounces?) and
+    READ (who did a bounce come back for?).  Sending, changing or deleting
+    messages stays impossible."""
     def messages() -> Any:
-        return _Allowlist(messages_factory(), {"list": None}, "users().messages()")
+        return _Allowlist(messages_factory(), {"list": None, "list_next": None, "get": _read_only_get},
+                          "users().messages()")
     return messages
 
 
@@ -171,6 +184,26 @@ class SafeGmailService(_Allowlist):
 
     def __init__(self, service: Any):
         super().__init__(service, {"users": _wrap_users_factory}, "service")
+
+
+def _plain_text(payload: dict[str, Any], depth: int = 0) -> str:
+    """Text of a message (text/plain and message/delivery-status parts)."""
+    if depth > 6:
+        return ""
+    parts = [payload] + list(payload.get("parts") or [])
+    out = []
+    for part in parts:
+        if part is not payload and part.get("parts"):
+            out.append(_plain_text(part, depth + 1))
+            continue
+        mime = (part.get("mimeType") or "").lower()
+        data = (part.get("body") or {}).get("data")
+        if data and (mime.startswith("text/plain") or "delivery-status" in mime):
+            try:
+                out.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
+            except (ValueError, TypeError):
+                pass
+    return "\n".join(out)[:20000]
 
 
 # --------------------------------------------------------------------------
@@ -944,13 +977,54 @@ class GmailClient:
         log.info("Created draft %s", draft_id)
         return draft_id
 
-    def sent_to(self, address_or_domain: str) -> bool:
+    def sent_to(self, address_or_domain: str, ignore: Iterable[str] = ()) -> bool:
         """True if the Sent folder has an e-mail to this address (or to any
-        address of this domain).  Search only - nothing is read."""
-        query = f"in:sent to:{address_or_domain}"
+        address of this domain).  Search only - nothing is read.
+        ignore: addresses that bounced (that e-mail never arrived)."""
+        query = f"in:sent to:{address_or_domain}" + "".join(f" -to:{a}" for a in ignore)
         response = self._execute(
             self._service.users().messages().list(userId="me", q=query, maxResults=1), "search sent mail")
         return bool((response or {}).get("messages"))
+
+    def find_bounces(self, days: int = 180, limit: int = 300) -> list[dict[str, str]]:
+        """E-mails that came back ("Address not found", "couldn't be
+        delivered", "Unzustellbar" ...): [{address, reason, message_id, date}].
+        Only searches and reads; nothing is changed."""
+        query = (f"newer_than:{int(days)}d (from:mailer-daemon OR from:postmaster OR "
+                 f"subject:\"Delivery Status Notification\" OR subject:\"Address not found\" OR "
+                 f"subject:\"Undeliverable\" OR subject:\"Unzustellbar\" OR subject:\"Mail delivery failed\" OR "
+                 f"subject:\"Returned mail\" OR subject:\"Nicht zustellbar\" OR \"couldn't be delivered\" OR "
+                 f"\"wasn't delivered\")")
+        ids: list[str] = []
+        request = self._service.users().messages().list(userId="me", q=query, maxResults=100)
+        while request is not None and len(ids) < limit:
+            response = self._execute(request, "search bounces") or {}
+            ids += [m["id"] for m in response.get("messages", [])]
+            request = self._service.users().messages().list_next(request, response) \
+                if response.get("nextPageToken") else None
+        own = (self.account_email or "").lower()
+        found: dict[str, dict[str, str]] = {}
+        for message_id in ids[:limit]:
+            message = self._execute(self._service.users().messages().get(
+                userId="me", id=message_id, format="full"), "read bounce") or {}
+            headers = {h.get("name", "").lower(): h.get("value", "")
+                       for h in (message.get("payload") or {}).get("headers", [])}
+            text = " ".join([headers.get("x-failed-recipients", ""), message.get("snippet", ""),
+                             _plain_text(message.get("payload") or {})])
+            addresses = re.findall(r"final-recipient:\s*rfc822;\s*<?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)", text, re.I) \
+                or [a.strip() for a in headers.get("x-failed-recipients", "").split(",") if "@" in a] \
+                or re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", html.unescape(message.get("snippet", "")))
+            reason = "Adresse nicht gefunden" if re.search(r"not found|does not exist|unknown user|no such user|"
+                                                           r"existiert nicht|unbekannt|user unknown|"
+                                                           r"recipient address rejected", text, re.I) \
+                else "nicht zustellbar"
+            for address in addresses:
+                address = address.lower().strip(".<>")
+                if address == own or re.search(r"mailer-daemon|postmaster|googlemail\.com$|google\.com$", address):
+                    continue
+                found.setdefault(address, {"address": address, "reason": reason, "message_id": message_id,
+                                           "date": headers.get("date", "")})
+        return list(found.values())
 
     def send_draft(self, draft_id: str) -> dict[str, Any]:
         """Send the EXISTING draft *draft_id* (users.drafts.send).

@@ -42,10 +42,21 @@ log = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent
 FONT_DIR = APP_DIR / "assets" / "fonts"
 SENDER = ["Amine Haouam", "Cité El Zouhour 1", "12017 Tébessa", "Algerien"]
-BODY = ("{anrede}\n\ngerne möchte ich mich um einen Ausbildungsplatz zum {titel} (m/w/d) bei {firma} bewerben.\n\n"
-        "Im Anhang finden Sie meine vollständigen Bewerbungsunterlagen als PDF-Datei.\n\n"
-        "Ich freue mich auf die Möglichkeit, mich Ihnen in einem Online-Vorstellungsgespräch persönlich "
-        "vorzustellen.\n\nMit freundlichen Grüßen\nAmine Haouam")
+BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als {beruf} ab {startdatum}.\n\n"
+        "Über eine Rückmeldung freue ich mich.\n\n"
+        "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
+MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+          "November", "Dezember"]
+
+
+def start_text(beginn: str, ad_start: str = "") -> str:
+    """{startdatum}: "1. September 2027" / "September 2027" from the job ad,
+    otherwise the year ("2027")."""
+    match = re.match(r"^(20\d\d)-(\d\d)(?:-(\d\d))?", ad_start or "")
+    if match and match.group(1) == beginn and 1 <= int(match.group(2)) <= 12:
+        month = MONTHS[int(match.group(2)) - 1]
+        return f"{int(match.group(3))}. {month} {beginn}" if match.group(3) else f"{month} {beginn}"
+    return beginn
 FILES = {"basis": "basis.pdf", "unterschrift": "unterschrift.png"}
 
 
@@ -538,18 +549,25 @@ def _wrap(text: str, font: str, size: float, width: float) -> list[str]:
 
 
 def fill(template: str, values: dict[str, str]) -> str:
+    if "bei_firma" in values:          # "bei {firma}" -> "beim Seniorenzentrum St. Anna" / "bei der AWO Kulmbach"
+        template = re.sub(r"\b([Bb])ei \{firma\}", lambda m: "{Bei_firma}" if m.group(1) == "B" else "{bei_firma}",
+                          template)
+        values = {**values, "Bei_firma": values["bei_firma"][:1].upper() + values["bei_firma"][1:]}
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
 def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
     """Placeholders for letter, subject and e-mail of one company."""
-    values = {"firma": company.name, "beginn": company.beginn,
+    from firmen import bei_firma
+    values = {"firma": company.name, "bei_firma": bei_firma(company.name), "beginn": company.beginn,
+              "startdatum": start_text(company.beginn, getattr(company, "ad_start", "")),
               "ort": getattr(company, "ort", "") or company.city.split(" ", 1)[-1]}
     if bereich.specialty_mode == "elektro":
         values.update(elektro_values(getattr(company, "fach", "") or NEUTRAL))
     else:
         values["fach"] = getattr(company, "fach", "") or ""
         values["titel"] = fill(bereich.titel, values)
+    values["beruf"] = values["titel"]
     return values
 
 

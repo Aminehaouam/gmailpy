@@ -71,7 +71,8 @@ def test_no_create_delete_or_other_gmail_resources():
                 search_callers.append(where)
     assert offenders == [], "Forbidden Gmail calls found: " + ", ".join(offenders)
     assert creates == [("gmail_client.py", "create_draft")]
-    assert searches == [("gmail_client.py", "sent_to")]
+    # messages(): search "Sent" (sent_to) and read bounces (find_bounces) - nothing else
+    assert sorted(set(searches)) == [("gmail_client.py", "find_bounces"), ("gmail_client.py", "sent_to")]
     assert {f for f, _ in create_callers} == {"pflege_csv.py"}
     assert {f for f, _ in search_callers} == {"pflege_csv.py"}
 

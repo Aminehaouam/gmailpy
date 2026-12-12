@@ -478,12 +478,56 @@ the rest are the same address twice or Informationselektroniker):
 else with an e-mail. Left out: no e-mail, pharmacies/doctor's practices/
 medical supply stores, companies already applied to (sent list of
 Bewerbungs_App.html, this app's history, and a search of Gmail *Sent* right
-before each e-mail – per address), and the same address twice. Different
-addresses of one organisation (e.g. two clinics of one group) each get an
-application. With *Only one application per organisation* ticked, the app
-sends one per e-mail domain instead, to the best address (bewerbung@,
-ausbildung@, karriere@, personal@ … – never Rettungsdienst/FSJ/press), and
-the Gmail check covers the whole domain.
+before each e-mail), companies that say they do not train (in the list or on
+their website), and bounced addresses.
+
+**One application per organisation – always (1.16).** Companies with the
+same e-mail domain, or the same name in the same town, count as one
+organisation; it gets one application, to the best address (bewerbung@,
+ausbildung@, karriere@, personal@ … – never Rettungsdienst/FSJ/press). The
+Gmail check covers the whole domain, and a company name you already applied
+to is not used again.
+
+**E-mail text (1.16).**
+
+    {anrede}
+
+    anbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als {beruf} ab {startdatum}.
+
+    Über eine Rückmeldung freue ich mich.
+
+    Mit freundlichen Grüßen
+    Amine Haouam
+    +213 778 690 960
+
+`{startdatum}` is the start date from the job ad ("1. September 2027") or
+the year.
+
+**Greeting (1.16)**, in the e-mail and in the Anschreiben:
+- personal address (vorname.nachname@, v.nachname@, nachname@): that person –
+  "Sehr geehrter Herr Müller," / "Sehr geehrte Frau Klein," when the gender
+  is clear from the first name or the website, otherwise "Guten Tag Jelena
+  Petrovic,";
+- generic address (info@, bewerbung@ …): the Ausbildung/HR contact of the
+  list or the website, otherwise "Sehr geehrte Damen und Herren,";
+- titles (Dipl., Ing., Dr., Prof., M.Sc. …) are never used as a name.
+
+**Company name (1.16).** IDs and CamelCase names are cleaned ("StAnna" →
+"St. Anna", "Küenle Antriebssyst.GmbH&Co.KG" → "… GmbH & Co. KG"). Names that
+are only a town, an abbreviation or have odd characters are looked up on the
+company's website (Impressum, title); if no real name is found the company is
+skipped and listed. The Anschreiben uses the right article ("beim
+Seniorenzentrum St. Anna", "bei der AWO Kulmbach", "an der Universität
+Heidelberg"). The website check reads the start page, Impressum and
+Ausbildung/Karriere pages (a few seconds per company, cached for 60 days in
+`website_cache.json`). The analysis warns when the same contact appears at
+two companies.
+
+**Bounces (1.16).** History → *Check Gmail for bounces* (or Gmail menu in
+the classic window) finds "Address not found" / "couldn't be delivered"
+replies; those addresses are never used again – the next address of the
+company is used, or the company is skipped.
+
 `python pflege_csv.py liste.csv Bewerbungs_App.html auswahl.csv` writes the
 chosen list without sending.
 
@@ -774,7 +818,9 @@ runtime checks that no send/create/delete call exists.
 | `filename_parser.py` | Configurable company-name extraction |
 | `matching_engine.py` | Normalised matching and safety rules |
 | `attachment_manager.py` | Safe draft modification, preservation checks, verification, recovery |
-| `database.py` | SQLite processing history |
+| `database.py` | SQLite processing history (also bounced addresses) |
+| `firmen.py`, `vornamen.py` | Greeting rules, first names (gender), company-name cleaning and article |
+| `website.py` | Reads a company website (real name, Ausbildung contact, no-training note) with a cache |
 | `config.py` | Settings, defaults and file locations |
 | `secure_storage.py` | DPAPI-encrypted token storage |
 | `logging_setup.py` | Log file with secret redaction |

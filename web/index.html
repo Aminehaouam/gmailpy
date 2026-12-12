@@ -344,7 +344,7 @@ td.c { font-weight: 700; }
             <label class="numfield">Pause between e-mails <input type="number" min="0" max="3600" id="delay"> <span class="muted">s</span></label>
             <label class="numfield">At most <input type="number" min="1" max="5000" id="limit"> <span class="muted">per day</span></label>
           </div>
-          <label class="switch"><input type="checkbox" id="org"> <span>Only one application per organisation <span class="muted">(off: every address gets one)</span></span></label>
+          <p class="muted" style="margin:8px 0 0">One application per organisation (same e-mail domain or same name) – always.</p>
         </div>
       </div>
 
@@ -394,6 +394,11 @@ td.c { font-weight: 700; }
     <div class="card hist">
       <div class="tools"><input type="search" id="hq" placeholder="Search company, address, subject …"><span class="grow"></span><button class="btn" id="hReload">Refresh</button></div>
       <div class="tablewrap"><table><thead><tr><th>When</th><th>Result</th><th>Company</th><th>To</th><th>Subject</th></tr></thead><tbody id="hbody"></tbody></table></div>
+    </div>
+    <div class="card hist" style="margin-top:18px">
+      <div class="tools"><b style="font:600 18px var(--display)">Bounced e-mails</b><span class="grow"></span><button class="btn" id="bScan">Check Gmail for bounces</button></div>
+      <p class="muted" style="margin:0 0 10px">Addresses that came back ("Address not found", "couldn't be delivered"). They never get an application again; the company is written to at its next own address, if it has one.</p>
+      <div class="tablewrap"><table><thead><tr><th>Address</th><th>Why</th><th>Found</th></tr></thead><tbody id="bbody"></tbody></table></div>
     </div>
   </section>
 </main>
@@ -509,7 +514,6 @@ function render() {
   });
   if (document.activeElement !== $("delay")) $("delay").value = o.delay;
   if (document.activeElement !== $("limit")) $("limit").value = o.limit;
-  $("org").checked = o.one_per_org;
 
   renderRun();
   // notices
@@ -531,6 +535,8 @@ function renderAnalysis() {
       <div class="legend">${["A", "B", "C", "D"].map((p) => `<span><i class="sw" style="background:var(--${p.toLowerCase()})"></i>${{A: "Job ad", B: "Trains", C: "Fitting", D: "Other"}[p]} <b>${fmt(c[p])}</b></span>`).join("")}</div>`;
     const left = Object.entries(a.left_out || {});
     if (left.length) h += `<div class="chips"><span class="chip" style="background:none;border:0;padding-left:0">Not included:</span>${left.map(([k, n]) => `<span class="chip">${fmt(n)} ${esc(k)}</span>`).join("")}</div>`;
+    if (a.unclear_names) h += `<div class="note info">${fmt(a.unclear_names)} company names look odd (only a town, CamelCase, abbreviation …). The app looks up the real name on their website before sending; if it can't find one, that company is skipped and listed in the results.</div>`;
+    if ((a.warnings || []).length) h += `<div class="note warn"><b>Check these contacts</b> – the same person appears at different companies:<br>${a.warnings.map(esc).join("<br>")}</div>`;
     if (a.fach) h += `<div class="note info">Specialty recognised for ${fmt(a.fach.known)}, neutral letter for ${fmt(a.fach.neutral)}. You can change each one before the start.</div>`;
     if (a.mismatch) h += `<div class="note warn">This looks like a ${esc(a.mismatch)} list, but you apply as ${esc((S.bereiche.find((b) => b.key === S.bereich) || {}).name)}.</div>`;
     h += `<div class="row" style="margin-top:14px"><button class="btn" id="curate" ${S.busy ? "disabled" : ""}>Excel overview + Gmail check</button>
@@ -592,7 +598,6 @@ $("sGmailBtn").onclick = async () => {
 $("pick").onclick = () => post("/api/list/choose");
 $("delay").onchange = () => post("/api/options", {delay: +$("delay").value});
 $("limit").onchange = () => post("/api/options", {limit: +$("limit").value});
-$("org").onchange = () => post("/api/options", {one_per_org: $("org").checked});
 $("reallyBox").onclick = async (e) => {
   e.preventDefault();
   if (S.dry_run && !(await confirmBox("Really send the applications?",
@@ -697,7 +702,18 @@ let hrows = [];
 async function loadHistory() {
   try { hrows = (await api("/api/history")).rows; } catch (e) { return; }
   drawHistory();
+  loadBounces();
 }
+async function loadBounces() {
+  let b;
+  try { b = await api("/api/bounces"); } catch (e) { return; }
+  $("bScan").disabled = b.busy;
+  $("bScan").textContent = b.busy ? "Checking …" : "Check Gmail for bounces";
+  $("bbody").innerHTML = b.rows.length ? b.rows.map((r) => `<tr><td>${esc(r.address)}</td><td>${esc(r.reason)}</td><td class="num">${esc((r.found_at || "").slice(0, 10))}</td></tr>`).join("")
+    : `<tr><td colspan="3"><div class="empty">None found yet.</div></td></tr>`;
+  if (b.busy) setTimeout(loadBounces, 2000);
+}
+$("bScan").onclick = async () => { if (await post("/api/bounces/scan")) setTimeout(loadBounces, 500); };
 function drawHistory() {
   const q = $("hq").value.toLowerCase();
   const rows = hrows.filter((r) => !q || (r.company + r.to + r.subject + r.pdf).toLowerCase().includes(q));

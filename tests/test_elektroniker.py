@@ -239,7 +239,8 @@ def test_corrected_specialty_is_used_for_letter_and_mail(gmail, db, config, back
     msg = email.message_from_bytes(backend.sent[0]["raw"], policy=email.policy.default)
     assert msg["Subject"] == "Bewerbung um einen Ausbildungsplatz zum Elektroniker für Betriebstechnik (m/w/d)"
     text = next(part.get_content() for part in msg.walk() if part.get_content_type() == "text/plain")
-    assert "Ausbildungsplatz zum Elektroniker für Betriebstechnik (m/w/d) bei Elektro A bewerben." in text
+    assert "anbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als Elektroniker für Betriebstechnik " \
+           "ab 2027." in text
     assert runner.items[0].path.name == "Amine_Haouam_Ausbildung_Elektroniker_Elektro_A.pdf"
 
 

@@ -187,6 +187,12 @@ class Company:
     row_index: int = -1         # position in the original list
     fach: str = ""              # Elektroniker specialty (from the job ad)
     ort: str = ""
+    raw_name: str = ""          # the name as it is in the list
+    unclear: str = ""           # why the name has to be checked on the website ("" = fine)
+    website: str = ""
+    contact: str = ""           # contact of the list ("Frau Petra Klein (Heimleitung)")
+    ad_start: str = ""          # start date of the job ad ("2027-09-01")
+    note: str = ""              # what was changed / found (shown in the results)
 
     @property
     def own_addresses(self) -> list[str]:
@@ -220,23 +226,48 @@ def _priority(row: dict[str, str], main_email: bool, core: re.Pattern = CORE_TYP
     return "D", (row.get("type") or "sonstige") + ("" if main_email else ", nur Nebenadresse")
 
 
-def _salutation(contact: str) -> tuple[str, str]:
-    """Like the HTML app: a named Frau/Herr -> personal salutation and
-    "z. Hd." line, else Damen und Herren / Personalabteilung."""
-    person = re.sub(r"\s*\(.*\)\s*$", "", contact or "")
-    role = (re.search(r"\(([^)]+)\)", contact or "") or [None, ""])[1]
-    match = re.match(r"^(Frau|Herr)n?\s+(.+)$", person)
-    if not match:
-        return "Sehr geehrte Damen und Herren,", "Personalabteilung"
-    title, name = match.groups()
-    anrede = f"Sehr geehrte{'r' if title == 'Herr' else ''} {title} {name.split(' ')[-1]},"
-    line2 = f"z. Hd. {'Herrn' if title == 'Herr' else 'Frau'} {name}"
-    if role and role != "Ansprechpartner":
+DUPLICATE = "doppelt (gleiche Organisation: gleiche E-Mail-Domain oder gleicher Name - eine Bewerbung)"
+NO_TRAINING_LIST = "bildet nicht aus"
+
+
+def address_line(person: Any, contact: str) -> tuple[str, str]:
+    """(anrede, "z. Hd." line); the list contact's role is kept in that line
+    ("z. Hd. Frau Petra Klein | Heimleitung")."""
+    from firmen import fold, greeting, parse_person
+    anrede, line2 = greeting(person)
+    listed = parse_person(contact)
+    role = (re.search(r"\(([^)]+)\)", contact or "") or [None, ""])[1].strip()
+    if person is not None and listed is not None and fold(listed.last) == fold(person.last) and role \
+            and role != "Ansprechpartner" and len(line2) + len(role) < 70:
         line2 += f" | {role}"
     return anrede, line2
 
 
-DUPLICATE = "doppelt (gleiche E-Mail-Adresse / Organisation - eine Bewerbung an die beste Adresse)"
+def name_key(name: str, town: str = "") -> str:
+    """Organisation by name: 'Diakoneo gGmbH' == 'DIAKONEO' (same town)."""
+    from firmen import LEGAL, fold
+    plain = re.sub(rf"(?<!\w){LEGAL}(?!\w)|&\s*Co\.?|\bCo\b", " ", name or "")
+    plain = re.sub(r"[^a-z0-9]+", " ", fold(plain)).strip()
+    return f"{plain}|{fold(town)}" if plain else ""
+
+
+def contact_warnings(companies: list["Company"]) -> list[str]:
+    """The same contact person at two different organisations (past case:
+    'Frau Jahnke') - the list probably mixed something up."""
+    from firmen import fold, parse_person, person_from_address
+    seen: dict[str, list[str]] = {}
+    for c in companies:
+        person = parse_person(c.contact)
+        from_mail = person_from_address(c.email)
+        if from_mail is not None and (from_mail.first or from_mail.initial):
+            person = from_mail
+        if person is None:
+            continue
+        key = fold(f"{person.first or person.initial} {person.last}".strip())
+        if c.name not in seen.setdefault(key, []):
+            seen[key].append(c.name)
+    return [f"Gleicher Kontakt '{key.title()}' bei {len(names)} Firmen: {', '.join(names[:4])}"
+            for key, names in seen.items() if len(names) > 1]
 
 
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
@@ -253,6 +284,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
     one_per_org=True: one application per organisation (e-mail domain)
     instead - branches with own addresses are then merged too."""
     row_reasons = {} if row_reasons is None else row_reasons
+    one_per_org = True                  # one application per organisation, always (domain and name)
     core = re.compile(core_types, re.I) if core_types is not None else CORE_TYPES
     never = re.compile(exclude, re.I) if exclude else (NOT_CARE if exclude is None else None)
     sent_exact = {s.strip().lower() for s in sent if s and "@" in s}
@@ -264,6 +296,10 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         skipped.setdefault(reason, []).append(row.get("name", "?"))
         row_reasons[index] = reason
 
+    from firmen import clean_company_name, resolve_greeting
+    from website import NO_TRAINING
+    by_name: dict[str, str] = {}
+    alias: dict[str, str] = {}          # e-mail domain -> organisation
     for index, row in enumerate(rows):
         name = re.sub(r"\s+", " ", row.get("name", "")).strip()
         emails = _emails_of(row)
@@ -282,18 +318,27 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
             skip("schon beworben", row)
             continue
+        said = " ".join(row.get(k, "") for k in ("evidence", "evidence_text", "notes", "my_notes", "status"))
+        if NO_TRAINING.search(said):
+            skip(NO_TRAINING_LIST, row)
+            continue
         priority, why = _priority(row, chosen == main, core)
         address = re.match(r"^(.+?),\s*(\d{5})\s+(.+)$", row.get("address") or "")
-        anrede, line2 = _salutation(row.get("contact", ""))
+        town = address.group(3) if address else ""
+        clean = clean_company_name(name, town)
+        anrede, line2 = address_line(resolve_greeting(chosen, row.get("contact", "")), row.get("contact", ""))
         start_year = (row.get("ad_start") or "")[:4]
         company = Company(
-            name=name, email=chosen, priority=priority, reason=why, kind=row.get("type", ""),
+            name=clean.name, raw_name=name, unclear=clean.unclear, website=row.get("website", ""),
+            contact=row.get("contact", ""), ad_start=row.get("ad_start", ""), email=chosen, priority=priority, reason=why, kind=row.get("type", ""),
             street=address.group(1) if address else "", city=f"{address.group(2)} {address.group(3)}" if address else "",
             anrede=anrede, line2=line2, beginn=start_year if start_year.isdigit() and start_year >= "2027" else "2027",
             score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
             other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
             ort=address.group(3) if address else "")
-        key = domain_key(chosen) if one_per_org else chosen
+        domain = domain_key(chosen)
+        same_name = name_key(clean.name, town)
+        key = alias.get(domain) or (by_name.get(same_name) if same_name else None) or domain
         current = best.get(key)
         if current is None or (company.priority, -company.score, _rank_address(chosen)) < \
                 (current.priority, -current.score, _rank_address(current.email)):
@@ -303,6 +348,9 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             best[key] = company
         else:
             skip(DUPLICATE, row)
+        alias.setdefault(domain, key)                   # its domain and name now mean this organisation
+        if same_name:
+            by_name.setdefault(same_name, key)
     chosen_list = sorted(best.values(), key=lambda c: (c.priority, -c.score, c.name))
     return chosen_list, skipped
 
@@ -354,7 +402,7 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
                 break
             if progress:
                 progress(n, len(companies))
-            targets = [domain_key(company.email)] if one_per_org else company.own_addresses
+            targets = [domain_key(company.email)]       # one application per organisation
             if any(sent_check(t) for t in targets):
                 row_reasons[company.row_index] = GMAIL_SENT
             else:
@@ -379,12 +427,13 @@ def write_workbook(curation: Curation, target: Path) -> None:
     chosen.title = "Auswahl"
     fach_col = ["fachrichtung (erkannt)"] if curation.show_fach else []
     chosen.append(["prioritaet", "prioritaet_text", "grund", "gewaehlte_email", "anrede", "empfaengerzeile",
-                   "beginn"] + fach_col + original)
+                   "beginn", "firmenname_im_brief", "name_pruefen"] + fach_col + original)
     fills = {"A": "C6EFCE", "B": "DDEBF7", "C": "FFF2CC", "D": "F2F2F2"}
     for c in curation.companies:
         row = curation.rows[c.row_index] if 0 <= c.row_index < len(curation.rows) else {}
         fach = [c.fach or "neutral (unklar)"] if curation.show_fach else []
-        chosen.append([c.priority, PRIORITY_TEXT[c.priority], c.reason, c.email, c.anrede, c.line2, c.beginn]
+        chosen.append([c.priority, PRIORITY_TEXT[c.priority], c.reason, c.email, c.anrede, c.line2, c.beginn,
+                       c.name, c.unclear and f"{c.unclear} - wird auf der Website gesucht"]
                       + fach + [row.get(k, "") for k in original])
         for cell in chosen[chosen.max_row][:7]:
             cell.fill = PatternFill("solid", fgColor=fills[c.priority])
@@ -399,6 +448,8 @@ def write_workbook(curation: Curation, target: Path) -> None:
     overview.append(["Ausgewählt gesamt", len(curation.companies)])
     overview.append(["Liste gesamt", len(curation.rows)])
     overview.append(["Gmail 'Gesendet' geprüft", "ja" if curation.gmail_checked else "nein"])
+    for warning in contact_warnings(curation.companies):
+        overview.append(["Kontakt prüfen", warning])
     for sheet in (chosen, left_out, overview):
         for cell in sheet[1]:
             cell.font = Font(bold=True)
@@ -485,10 +536,10 @@ def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE) -> Path
 
 
 def mail_body(company: Company) -> str:
-    return (f"{company.anrede}\n\ngerne möchte ich mich um einen Ausbildungsplatz zum {JOB_TITLE} (m/w/d) bei "
-            f"{company.name} bewerben.\n\nIm Anhang finden Sie meine vollständigen Bewerbungsunterlagen als PDF-Datei."
-            "\n\nIch freue mich auf die Möglichkeit, mich Ihnen in einem Online-Vorstellungsgespräch persönlich "
-            "vorzustellen.\n\nMit freundlichen Grüßen\nAmine Haouam")
+    """The e-mail text (bereiche.BODY) for a Pflegefachmann application."""
+    from bereiche import BODY, fill, start_text
+    return fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
+                       "startdatum": start_text(company.beginn, company.ad_start)})
 
 
 def check_pdf(data: bytes, expected_pages: int = PAGES) -> str | None:
@@ -525,12 +576,15 @@ class CsvRunner:
     def __init__(self, gmail, db, settings: dict[str, Any], csv_path: Path, bereich: Any,
                  priorities: Iterable[str] = PRIORITIES, clock: Callable[[], float] = time.time,
                  sent: Iterable[str] = (), fach_overrides: dict[str, str] | None = None,
-                 one_per_org: bool = False):
+                 one_per_org: bool = True, research: Any = None):
         from attachment_manager import AttachmentManager
         self.gmail, self.db, self.settings, self.clock = gmail, db, settings, clock
         self.csv_path, self.bereich, self.sent = Path(csv_path), bereich, list(sent)
         self.fach_overrides = dict(fach_overrides or {})      # e-mail -> specialty ("" = neutral)
-        self.one_per_org = one_per_org
+        self.one_per_org = True             # always one application per organisation
+        self.research = research            # website.WebsiteResearch (None: made in scan())
+        self.warnings: list[str] = []
+        self._contacts: dict[str, str] = {}  # person -> company (same contact at two companies)
         self.priorities = set(priorities)
         self.manager = AttachmentManager(gmail, db)
         self.items: list[CsvItem] = []
@@ -557,6 +611,13 @@ class CsvRunner:
                 company.fach = self.fach_overrides[company.email]
         self.items = [CsvItem(path=Path(c.name), company=c.name, recipient=c.email, data=c)
                       for c in companies if c.priority in self.priorities]
+        self.warnings = contact_warnings([item.data for item in self.items])
+        for warning in self.warnings:
+            log.warning("Liste: %s", warning)
+        if self.research is None:
+            from website import WebsiteResearch
+            root = Path(getattr(self.bereich, "path", "") or ".").resolve().parent.parent
+            self.research = WebsiteResearch(root / "website_cache.json" if root.is_dir() else None)
         self.position = 0
         return len(self.items)
 
@@ -645,13 +706,23 @@ class CsvRunner:
         company = item.data
         from bereiche import BODY, LetterTooLong as TooLong, build_application, fill, letter_values
         assert company is not None and self.out_dir is not None
+        # Bounced addresses ("Address not found"): never again; the next own address instead.
+        bounced = self.db.bounced() if hasattr(self.db, "bounced") else set()
+        if company.email in bounced:
+            other = next((a for a in company.own_addresses if a not in bounced), "")
+            if not other:
+                return self._skip(item, INVALID, f"Adresse unzustellbar (kam zurück): {company.email}")
+            company.note = f"{company.email} kam zurück - jetzt an {other}"
+            company.email = other
+            item.recipient = other
         # Never twice: this app's history, then Gmail "Sent" (whole organisation).
         for address in company.own_addresses:
-            if self.db.sent_to_address(address):
+            if address not in bounced and self.db.sent_to_address(address):
                 return self._skip(item, ALREADY, f"laut Verlauf dieser App schon gesendet ({address})")
         try:
             for target in ([domain_key(company.email)] if self.one_per_org else company.own_addresses):
-                if self.gmail.sent_to(target):
+                if self.gmail.sent_to(target, ignore=sorted(a for a in bounced if domain_key(a) == target
+                                                            or a == target)):
                     return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {target}")
         except GmailAuthError as exc:
             return StepResult(item, retry_same=True, stop_reason=f"Gmail-Anmeldung: {exc}", auth_problem=True)
@@ -659,6 +730,10 @@ class CsvRunner:
             return self._error_pause(item, f"Verbindungsproblem ({exc})", base=20)
         except GmailApiError as exc:
             return self._stop_or_skip(item, exc)
+        problem = self._prepare(company)
+        if problem:
+            return self._skip(item, ALREADY if problem.startswith("schon beworben") else INVALID, problem)
+        item.company = company.name
         # Anschreiben + PDF
         try:
             data = build_application(self.bereich, company)
@@ -677,7 +752,8 @@ class CsvRunner:
         body = fill(BODY, {**values, "anrede": company.anrede})
         item.draft_subject = subject
         if dry_run:
-            item.state, item.detail = DRY, f"PDF erstellt ({path.name}); würde an {company.email} gesendet"
+            item.state, item.detail = DRY, (f"PDF erstellt ({path.name}); würde an {company.email} gesendet - "
+                                            f"{company.anrede}" + (f" - {company.note}" if company.note else ""))
             return StepResult(item)
         # Draft (or the one an interrupted run left), attach this exact file, send.
         try:
@@ -710,6 +786,49 @@ class CsvRunner:
         if outcome.send_status == SEND_UNKNOWN:
             return StepResult(item, stop_reason="Senden mit unklarem Ergebnis - bitte 'Gesendet' prüfen, dann 'Weiter'.")
         return StepResult(item)
+
+    def _prepare(self, company: Company) -> str:
+        """Website check: real name (if the list's name is unclear), the
+        person to greet, "we do not train".  Returns why to skip ("" = go)."""
+        from firmen import clean_company_name, resolve_greeting
+        info = None
+        if self.research is not None:
+            try:
+                info = self.research.lookup(company.website, company.email, company.raw_name or company.name)
+            except Exception as exc:                    # noqa: BLE001 - a website must never stop the run
+                log.info("Website check failed for %s: %s", company.name, exc)
+        notes = []
+        if info is not None and info.no_training:
+            return f"bildet nicht aus (Website: \"{info.no_training}\")"
+        if company.unclear:
+            better = next((clean_company_name(n).name for n in (info.names if info else [])
+                           if not clean_company_name(n).unclear), "")
+            if better:
+                notes.append(f"Name von der Website: '{company.raw_name}' -> '{better}'")
+                company.name, company.unclear = better, ""
+            elif company.unclear.startswith("zusammengeschrieben"):
+                notes.append(f"Name getrennt: '{company.raw_name}' -> '{company.name}'")
+            else:
+                return f"Firmenname unklar ({company.unclear}): '{company.raw_name}' - bitte in der Liste korrigieren"
+        person = resolve_greeting(company.email, company.contact, info.persons() if info else None,
+                                  info.contact_person() if info else None)
+        company.anrede, company.line2 = address_line(person, company.contact)
+        if person is not None:
+            key = f"{person.first[:1] or person.initial} {person.last}".lower()
+            other = self._contacts.get(key)
+            if other and other != company.name:
+                warning = f"Gleicher Kontakt ({person.last}) wie bei {other} - bitte prüfen"
+                notes.append(warning)
+                log.warning("%s: %s", company.name, warning)
+            self._contacts.setdefault(key, company.name)
+        if self.db is not None and hasattr(self.db, "sent_company_names"):
+            from firmen import LEGAL
+            mine = name_key(company.name)
+            distinctive = re.search(rf"(?<!\w){LEGAL}(?!\w)", company.name) or len(mine.split()) >= 3
+            if mine and distinctive and mine in {name_key(n) for n in self.db.sent_company_names()}:
+                return f"schon beworben (gleicher Firmenname '{company.name}' im Verlauf)"
+        company.note = "; ".join(([company.note] if company.note else []) + notes)
+        return ""
 
     def _expected_pages(self) -> int:
         from pypdf import PdfReader

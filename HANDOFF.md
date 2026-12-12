@@ -43,6 +43,13 @@ on Windows they run directly). Expected: all tests pass.
      `Desktop\bewsystem\Lebenslauf_Elektroniker_NEU.pdf` (wins over
      DATA.cvElektro; difference is reported) → 9 pages; blocked until done.
    - Safety tests (`tests/test_no_send.py`) pin which Gmail calls exist and where.
+   - 1.16: new e-mail body (all Bereiche), greeting rules for e-mail and
+     Anschreiben (`firmen.py`, `vornamen.py`), company-name cleaning + article
+     ("beim …"/"bei der …"), website check with 60-day cache (`website.py`),
+     always one application per organisation (domain or name+town), contact
+     warning, no-training skip, Gmail bounce scan (table `bounced_addresses`).
+     The Anschreiben paragraph texts were NOT changed – the user will rewrite
+     them later.
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the
    Jobsuche der Bundesagentur für Arbeit (Elektroniker Ausbildung, Elektroniker
@@ -50,6 +57,11 @@ on Windows they run directly). Expected: all tests pass.
    automatically), import of saved lists, website contact check.
 
 ## Open points (next steps)
+
+- **Anschreiben texts:** the user will rewrite them; only the greeting and
+  "bei {firma}" → right article are filled in by code.
+- Curation's Gmail check per domain does not yet ignore bounced addresses
+  (the send run does).
 
 - **Elektroniker:** not yet checked with the real `Bewerbungs_App_neu.html`
   (it was not available in the cloud session). On the PC: start the app,

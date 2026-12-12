@@ -887,6 +887,7 @@ class App(tk.Tk):
         menubar.add_cascade(label="File", menu=file_menu)
         gmail_menu = tk.Menu(menubar, tearoff=False)
         gmail_menu.add_command(label="Connect Gmail", command=lambda: self.connect_gmail(interactive=True))
+        gmail_menu.add_command(label="Check Gmail for bounces ...", command=self._scan_bounces)
         gmail_menu.add_command(label="Disconnect and remove token", command=self.disconnect_gmail)
         menubar.add_cascade(label="Gmail", menu=gmail_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
@@ -1186,10 +1187,9 @@ class App(tk.Tk):
         ttk.Label(row2, text="Max. per day:", style="Card.TLabel").pack(side="left")
         ttk.Spinbox(row2, from_=1, to=2000, width=6, textvariable=self.bulk_limit_var,
                     command=self._bulk_save_settings).pack(side="left", padx=(4, 0))
-        self.one_per_org_var = tk.BooleanVar(value=bool(self.config_obj.data.get("one_per_organisation", False)))
-        ttk.Checkbutton(options, text="Only one application per organisation (e-mail domain)",
-                        variable=self.one_per_org_var, style="Card.TCheckbutton",
-                        command=self._start_one_per_org_toggled).pack(anchor="w", pady=(6, 0))
+        self.one_per_org_var = tk.BooleanVar(value=True)      # always: one application per organisation
+        ttk.Label(options, text="One application per organisation (same e-mail domain or same name) - always.",
+                  style="Card.TLabel").pack(anchor="w", pady=(6, 0))
 
         # 5 go
         go = self._card(right, "5   Go")
@@ -1286,11 +1286,6 @@ class App(tk.Tk):
 
     def _bereich_from_name(self, filename: str):
         return guess_bereich(self.bereiche.all(), filename)
-
-    def _start_one_per_org_toggled(self) -> None:
-        self.config_obj.data["one_per_organisation"] = bool(self.one_per_org_var.get())
-        self._save_config()
-        self._start_list_changed()
 
     def _start_list_changed(self) -> None:
         """Analyse the chosen list at once (no Gmail): how many applications."""
@@ -1650,8 +1645,7 @@ class App(tk.Tk):
             rows = read_csv(csv_path)
             sent = self.bereiche.sent_list()
             check = gmail.sent_to if gmail is not None else None
-            curation = curate(rows, sent, check, bereich=bereich, one_per_org=bool(self.config_obj.data.get(
-                "one_per_organisation", False)), stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
+            curation = curate(rows, sent, check, bereich=bereich, one_per_org=True, stop=lambda: stop["flag"], progress=lambda n, total: self.worker.post(
                 self._bulk_set_reason, f"Curating: checking Gmail 'Sent' {self._n(n)} / {self._n(total)} ..."))
             xlsx, out_csv = self._curated_paths(csv_path, bereich)
             write_workbook(curation, xlsx)
@@ -1735,7 +1729,7 @@ class App(tk.Tk):
                     return                          # cancelled: nothing is started
             runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, bereich, priorities,
                                sent=self.bereiche.sent_list(), fach_overrides=overrides,
-                               one_per_org=bool(self.config_obj.data.get("one_per_organisation", False)))
+                               one_per_org=True)
         else:
             runner = BulkRunner(self.gmail, self.db, self.config_obj.data)
         self._bulk, self._bulk_active, self._bulk_state = runner, True, "loading"
@@ -2292,7 +2286,7 @@ class App(tk.Tk):
         except (OSError, ValueError):
             saved = {}
         companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), **bereich_rules(bereich),
-                                        one_per_org=bool(self.config_obj.data.get("one_per_organisation", False)))
+                                        one_per_org=True)
         companies = [c for c in companies if c.priority in set(priorities)]
         for c in companies:
             c.detected = c.fach                     # type: ignore[attr-defined]
@@ -2609,6 +2603,31 @@ class App(tk.Tk):
         status = ("Waiting for the Google sign-in in your browser..." if interactive
                   else "Connecting to Gmail with the saved authorization...")
         self._run_task(status, task, on_success, on_error)
+
+    def _scan_bounces(self) -> None:
+        """E-mails that came back: their addresses never get an application again."""
+        if self.gmail is None:
+            self.show_info("Connect Gmail first.", title="Bounces")
+            return
+        gmail = self.gmail
+
+        def task() -> list[str]:
+            found = gmail.find_bounces()
+            return [b["address"] for b in found if self.db.add_bounce(b["address"], b["reason"], b["message_id"])]
+
+        def done(future) -> None:
+            try:
+                new = future.result()
+            except Exception as exc:                    # noqa: BLE001
+                self.show_info(f"Bounce check failed: {exc}", title="Bounces")
+                return
+            known = [b["address"] for b in self.db.bounces()]
+            self.show_info(f"{len(new)} new undeliverable addresses"
+                           + (":\n" + "\n".join(new[:20]) if new else ".")
+                           + f"\n\nAll known ({len(known)}) never get an application again; the company is "
+                             "written to at its next own address.", title="Bounces")
+
+        self.worker.submit(task, done)
 
     def disconnect_gmail(self) -> None:
         if self.busy:

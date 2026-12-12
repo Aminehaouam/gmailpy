@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS processing_history (
 );
 CREATE INDEX IF NOT EXISTS idx_history_sha256 ON processing_history (sha256);
 CREATE INDEX IF NOT EXISTS idx_history_status ON processing_history (status);
+CREATE TABLE IF NOT EXISTS bounced_addresses (
+    address     TEXT PRIMARY KEY,
+    found_at    TEXT NOT NULL,
+    reason      TEXT,
+    message_id  TEXT
+);
 """
 
 
@@ -295,6 +301,32 @@ class Database:
                  message_id, details, record_id),
             )
         log.info("History record #%s: send %s%s", record_id, send_status, f" ({note})" if note else "")
+
+    def sent_company_names(self) -> list[str]:
+        """Names of the companies this app sent (or may have sent) to."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT company_name FROM processing_history WHERE send_status IN (?, ?) "
+                "AND company_name IS NOT NULL", (SEND_SENT, SEND_UNKNOWN)).fetchall()
+        return [r["company_name"] for r in rows]
+
+    # -- bounces ("Address not found") ---------------------------------------------
+    def add_bounce(self, address: str, reason: str = "", message_id: str = "") -> bool:
+        """Remember an address that bounced.  True if it is new."""
+        with self._connect() as conn:
+            cur = conn.execute("INSERT OR IGNORE INTO bounced_addresses (address, found_at, reason, message_id) "
+                               "VALUES (?, ?, ?, ?)", (address.lower().strip(), utc_now_iso(), reason, message_id))
+            return cur.rowcount > 0
+
+    def bounces(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT address, found_at, reason FROM bounced_addresses ORDER BY found_at DESC"
+                                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def bounced(self) -> set[str]:
+        with self._connect() as conn:
+            return {r["address"] for r in conn.execute("SELECT address FROM bounced_addresses").fetchall()}
 
     def sent_to_address(self, address: str) -> bool:
         """True if this app sent (or may have sent) an e-mail to *address*."""

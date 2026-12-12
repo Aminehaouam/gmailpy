@@ -55,6 +55,7 @@ class FakeGmailBackend:
         self.sent: list[dict[str, Any]] = []  # drafts that were sent
         self.created: list[str] = []          # drafts created ("Run from CSV")
         self.earlier_sent: list[str] = []     # addresses in "Sent" from before
+        self.bounce_messages: list[dict[str, Any]] = []   # "Address not found" replies (messages.get format)
         self._ids = itertools.count(1)
 
     # -- setup helpers ----------------------------------------------------
@@ -268,11 +269,24 @@ class _Messages(_Forbidden):
         assert userId == "me"
 
         def fn() -> dict:
-            target = q.split("to:", 1)[1].strip().lower() if "to:" in q else ""
-            hits = [a for a in self.backend.sent_addresses() if target and (a == target or a.endswith("@" + target))]
+            if "mailer-daemon" in q:
+                return {"messages": [{"id": m["id"]} for m in self.backend.bounce_messages]} \
+                    if self.backend.bounce_messages else {}
+            target = q.split(" to:", 1)[1].split()[0].strip().lower() if " to:" in q else ""
+            ignore = {part[4:].lower() for part in q.split() if part.startswith("-to:")}
+            hits = [a for a in self.backend.sent_addresses() if target and a not in ignore
+                    and (a == target or a.endswith("@" + target))]
             return {"messages": [{"id": f"s{i}"} for i, _ in enumerate(hits)][:maxResults]} if hits else {}
 
         return _Request(self.backend, "messages.list", {"q": q}, fn)
+
+    def list_next(self, request: Any, response: dict) -> None:
+        return None
+
+    def get(self, userId: str, id: str, format: str = "full", **kw: Any) -> _Request:
+        assert userId == "me"
+        message = next(m for m in self.backend.bounce_messages if m["id"] == id)
+        return _Request(self.backend, "messages.get", {"id": id}, lambda: message)
 
     def __getattr__(self, name: str) -> Any:
         return self._forbid(f"messages.{name}")

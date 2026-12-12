@@ -225,7 +225,6 @@ def test_transient_errors_are_retried(monkeypatch):
 @pytest.mark.parametrize("path", [
     lambda s: s.users().drafts().delete,
     lambda s: s.users().messages().send,
-    lambda s: s.users().messages().get,
     lambda s: s.users().messages().delete,
     lambda s: s.users().messages().modify,
     lambda s: s.users().threads,
@@ -246,8 +245,8 @@ def test_client_wraps_service_in_allowlist():
         client._service.users().drafts().delete(userId="me", id="x").execute()
     with pytest.raises(ForbiddenOperationError):
         client._service.users().messages().send(userId="me", body={}).execute()
-    with pytest.raises(ForbiddenOperationError):
-        client._service.users().messages().get(userId="me", id="x").execute()
+    with pytest.raises(ForbiddenOperationError):                        # reading yes, but nothing else
+        client._service.users().messages().get(userId="me", id="x", format="raw-and-change").execute()
     assert http.request_sequence == []
 
 

@@ -36,8 +36,8 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (PRIORITIES, Company, CsvRunner, bereich_rules, curate, read_csv, select_companies,
-                        write_curated_csv, write_workbook)
+from pflege_csv import (PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+                        select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
 log = logging.getLogger("webapp")
@@ -282,7 +282,7 @@ class Controller:
 
     @property
     def one_per_org(self) -> bool:
-        return bool(self.data.get("one_per_organisation", False))
+        return True                     # always one application per organisation (domain and name)
 
     # -- state for the page ----------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -430,10 +430,8 @@ class Controller:
             self.data["bulk_delay_seconds"] = max(0, min(3600, int(body["delay"])))
         if "limit" in body:
             self.data["bulk_daily_limit"] = max(1, min(5000, int(body["limit"])))
-        if "one_per_org" in body:
-            self.data["one_per_organisation"] = bool(body["one_per_org"])
         self.save_config()
-        if "priorities" in body or "one_per_org" in body:
+        if "priorities" in body:
             self.analyse()
         return {"ok": True}
 
@@ -475,6 +473,8 @@ class Controller:
                     "counts": {p: sum(1 for c in cur.companies if c.priority == p) for p in PRIORITIES},
                     "left_out": {k: n for k, n in reasons.items() if k != "ohne E-Mail"},
                     "mismatch": guess.name if guess is not None and guess.key != b.key else "",
+                    "warnings": contact_warnings(chosen),
+                    "unclear_names": sum(1 for c in chosen if c.unclear),
                 }
                 if b.specialty_mode == "elektro":
                     known = sum(1 for c in chosen if c.fach)
@@ -704,6 +704,38 @@ class Controller:
         except RuntimeError as exc:
             raise UserError(str(exc)) from None
 
+    # -- bounces ---------------------------------------------------------------
+    def bounces(self) -> dict[str, Any]:
+        return {"rows": self.db.bounces(), "busy": self.busy.startswith("checking Gmail for bounces")}
+
+    def scan_bounces(self) -> dict[str, Any]:
+        """Searches Gmail for e-mails that came back (read only).  Their
+        addresses never get an application again; a company is then written
+        to at its next own address."""
+        if self.gmail is None:
+            raise UserError("Connect Gmail first.")
+        if self.busy:
+            raise UserError("Please wait - " + self.busy)
+        self.busy = "checking Gmail for bounces ..."
+        gmail = self.gmail
+
+        def task() -> None:
+            try:
+                found = gmail.find_bounces()
+                new = [b["address"] for b in found if self.db.add_bounce(b["address"], b["reason"], b["message_id"])]
+            except Exception as exc:                  # noqa: BLE001
+                log.exception("Bounce check failed")
+                self.notify(f"Bounce check failed: {exc}", "error")
+            else:
+                self.notify(f"{len(found)} undeliverable addresses in Gmail, {len(new)} new: "
+                            + (", ".join(new[:6]) + (" ..." if len(new) > 6 else "") if new else "nothing new")
+                            + ". They will not get an application again.", "ok")
+            finally:
+                self.busy = ""
+
+        threading.Thread(target=task, daemon=True, name="bounces").start()
+        return {"ok": True}
+
     def history(self) -> dict[str, Any]:
         rows = []
         for r in self.db.list_history(limit=500):
@@ -844,6 +876,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/state": controller.state,
                 "/api/review": controller.review,
                 "/api/history": controller.history,
+                "/api/bounces": controller.bounces,
                 "/api/update": controller.update_check,
                 "/api/bereich": lambda: controller.bereich_detail(query.get("key", "")),
             }
@@ -894,6 +927,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/bereich/preview": lambda: c.bereich_preview(body.get("key", "")),
                 "/api/bereich/open": lambda: c.bereich_open(body.get("key", "")),
                 "/api/bereich/import": c.auto_import,
+                "/api/bounces/scan": c.scan_bounces,
                 "/api/classic": classic,
             }
             self._dispatch(routes.get(urlparse(self.path).path))

@@ -607,8 +607,8 @@ def test_bulk_tab_runs_a_csv_list(make_app, backend, chimes, tmp_path):
     app.bulk_bereich_var.set("Pflegefachmann")
     app.bulk_start_run()
     assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
-    assert len(backend.sent) == 4 and len(backend.created) == 4
-    assert "Sent: 4" in app.bulk_counts.cget("text")
+    assert len(backend.sent) == 3 and len(backend.created) == 3        # 2 of the 4 rows: one organisation
+    assert "Sent: 3" in app.bulk_counts.cget("text")
     assert script.errors == script.warnings == []
 
 
@@ -648,7 +648,8 @@ def test_bulk_tab_curates_a_raw_list(make_app, backend, tmp_path):
     assert (tmp_path / "rohliste_Pflegefachmann_kuratiert.xlsx").exists()
     assert app.bulk_csv_var.get().endswith("rohliste_Pflegefachmann_kuratiert.csv") and app.bulk_source_var.get() == "csv"
     curated = (tmp_path / "rohliste_Pflegefachmann_kuratiert.csv").read_text(encoding="utf-8-sig")
-    assert "info@klinikum-nord.de" not in curated and "haus-b@klinikum-nord.de" in curated
+    # written to klinikum-nord.de before: the whole organisation is out (both rows)
+    assert "klinikum-nord.de" not in curated and "Pflegeheim Sonne" in curated
 
 
 def test_curated_files_are_named_per_bereich(make_app, tmp_path):

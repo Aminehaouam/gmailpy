@@ -10,6 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ["BEWERBUNG_OFFLINE"] = "1"          # tests never read real company websites
 
 from config import DEFAULTS, AppPaths, Config  # noqa: E402
 from database import Database  # noqa: E402

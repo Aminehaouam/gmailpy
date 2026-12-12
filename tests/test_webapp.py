@@ -132,7 +132,7 @@ def test_test_run_sends_nothing(web, backend, tmp_path):
     call("/api/start", {})
     assert wait(lambda: call("/api/state")["run"]["state"] == "finished")
     run = call("/api/state")["run"]
-    assert run["sent"] == run["total"] == 4 and len(run["results"]) == 4
+    assert run["sent"] == run["total"] == 3 and len(run["results"]) == 3    # 4 rows, 2 of them one organisation
     assert backend.sent == [] and backend.created == []
     assert all(r["state"] == "dry_run" for r in run["results"])
 
@@ -148,10 +148,10 @@ def test_really_sending_needs_the_switch_and_respects_the_options(web, backend, 
     assert call("/api/state")["dry_run"] is False
     call("/api/start", {})
     assert wait(lambda: call("/api/state")["run"]["state"] == "finished", timeout=30)
-    assert len(backend.sent) == 4 and len(backend.created) == 4 and len(web["sounds"]) == 4
+    assert len(backend.sent) == 3 and len(backend.created) == 3 and len(web["sounds"]) == 3
     call("/api/start", {})                                       # the same list again: nobody gets a 2nd e-mail
     assert wait(lambda: call("/api/state")["run"]["state"] == "finished", timeout=30)
-    assert len(backend.sent) == 4
+    assert len(backend.sent) == 3
 
 
 def test_pause_and_stop(web, backend, tmp_path):
