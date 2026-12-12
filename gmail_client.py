@@ -1011,13 +1011,23 @@ class GmailClient:
                        for h in (message.get("payload") or {}).get("headers", [])}
             text = " ".join([headers.get("x-failed-recipients", ""), message.get("snippet", ""),
                              _plain_text(message.get("payload") or {})])
+            if own and own in headers.get("from", "").lower():
+                continue                                    # one of my own e-mails
+            if re.search(r"\(delay\)|verz[öo]gert", headers.get("subject", ""), re.I) or \
+                    re.search(r"temporary problem|will retry|retry for \d+ more hours|wird erneut versucht", text, re.I):
+                continue                                    # Gmail still tries: not a bounce (yet)
             addresses = re.findall(r"final-recipient:\s*rfc822;\s*<?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)", text, re.I) \
                 or [a.strip() for a in headers.get("x-failed-recipients", "").split(",") if "@" in a] \
                 or re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", html.unescape(message.get("snippet", "")))
-            reason = "Adresse nicht gefunden" if re.search(r"not found|does not exist|unknown user|no such user|"
-                                                           r"existiert nicht|unbekannt|user unknown|"
-                                                           r"recipient address rejected", text, re.I) \
-                else "nicht zustellbar"
+            if re.search(r"not found|couldn't be found|could not be found|does not exist|unknown user|no such user|"
+                         r"existiert nicht|unbekannt|user unknown|recipient address rejected", html.unescape(text), re.I):
+                reason = "Adresse nicht gefunden"
+            elif re.search(r"inbox full|mailbox is full|mailbox full|postfach.{0,10}voll|quota", text, re.I):
+                reason = "Postfach voll"
+            elif re.search(r"message blocked|has been blocked|blockiert", text, re.I):
+                reason = "vom Empfänger blockiert"
+            else:
+                reason = "nicht zustellbar"
             for address in addresses:
                 address = address.lower().strip(".<>")
                 if address == own or re.search(r"mailer-daemon|postmaster|googlemail\.com$|google\.com$", address):

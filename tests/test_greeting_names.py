@@ -245,7 +245,17 @@ def test_find_bounces(gmail, backend):
          "payload": {"headers": [{"name": "X-Failed-Recipients", "value": "personal@schumm-pflege.de"}]}},
         {"id": "b2", "snippet": "Delivery Status Notification (Failure)",
          "payload": {"headers": [], "parts": [{"mimeType": "message/delivery-status", "body": {"data": body}}]}},
+        {"id": "b3", "snippet": "Delivery incomplete There was a temporary problem delivering your message to "
+                                "ausbildung@r-stahl.de. Gmail will retry for 46 more hours.",
+         "payload": {"headers": [{"name": "Subject", "value": "Delivery Status Notification (Delay)"}]}},
+        {"id": "b4", "snippet": "Message blocked Your message to info@cd-pga.de has been blocked.",
+         "payload": {"headers": []}},
+        {"id": "b5", "snippet": "Recipient inbox full Your message couldn&#39;t be delivered to "
+                                "elektro@wollenschlager.de. Their inbox is full",
+         "payload": {"headers": []}},
     ]
     found = {b["address"]: b["reason"] for b in gmail.find_bounces()}
-    assert found == {"personal@schumm-pflege.de": "Adresse nicht gefunden", "pdl@pius-stift.de": "nicht zustellbar"}
+    assert found == {"personal@schumm-pflege.de": "Adresse nicht gefunden", "pdl@pius-stift.de": "nicht zustellbar",
+                     "info@cd-pga.de": "vom Empfänger blockiert", "elektro@wollenschlager.de": "Postfach voll"}
+    # a "Delay" notice is no bounce: Gmail still tries (ausbildung@r-stahl.de is fine)
     assert backend.sent == [] and backend.created == []
