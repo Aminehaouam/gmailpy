@@ -546,6 +546,16 @@ name) has the finder's columns (`firmensatz`, `firmensatz_kurz`,
 Before the run the app shows every sentence with its source (web and classic
 window); the selection CSV and the Excel file have the same columns.
 
+**Elektroniker letter (1.18).** New text from the user (Dec 2026). On the
+first start the stored letter is replaced; the old one is kept as
+`bereiche\elektroniker\bereich_v4.json`. With Job Finder data:
+- valid `firma_im_satz` → end of the opening sentence ("… zum Elektroniker für
+  Betriebstechnik bei der Elektro Muster GmbH."), otherwise the sentence is
+  unchanged;
+- usable `firmensatz` → replaces "Bei Ihnen spricht mich besonders an, dass Sie
+  …"; the specialty part follows as "Ich freue mich darauf, während meiner
+  Ausbildung …". Without it the paragraph is unchanged.
+
 **Bounces (1.16).** History → *Check Gmail for bounces* (or Gmail menu in
 the classic window) finds "Address not found" / "couldn't be delivered"
 replies; those addresses are never used again – the next address of the

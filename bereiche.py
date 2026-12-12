@@ -202,18 +202,22 @@ class BereichStore:
                 default.save()
 
     def _update_elektroniker_text(self) -> None:
-        """Version 3 -> 4: P1 says only "wohne in Algerien" and the Anlagen
-        are a list with dashes.  Nothing else of the Bereich is changed."""
+        """Version 3/4 -> 5: the new letter text (the user's, Dec 2026); the old
+        bereich.json is kept as bereich_v<n>.json.  Version 3 also gets the
+        Anlagen as a list.  Nothing else of the Bereich is changed."""
         info = self.root / "elektroniker" / "bereich.json"
         try:
             data = json.loads(info.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if data.get("version") != 3:
+        if data.get("version") not in (3, 4):
             return
-        data["paragraphs"] = [p.replace("wohne in Tébessa, Algerien.", "wohne in Algerien.")
-                              for p in data.get("paragraphs", [])]
-        data["anlagen_inline"] = False
+        backup = info.with_name(f"bereich_v{data.get('version')}.json")
+        if not backup.exists():
+            shutil.copyfile(info, backup)
+        if data.get("version") == 3:
+            data["anlagen_inline"] = False
+        data["paragraphs"] = list(ELEKTRO_PARAGRAPHS)
         data["version"] = ELEKTRO_VERSION
         info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("Elektroniker letter updated to version %s", ELEKTRO_VERSION)
@@ -559,7 +563,7 @@ def fill(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
-OPTIONAL = ("firmensatz_kurz", "firmensatz")
+OPTIONAL = ("firmensatz_kurz", "firmensatz", "firma_im_satz")
 
 
 def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], satz: str = "") -> list[str]:
@@ -573,11 +577,16 @@ def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], sa
     if im_satz:
         paragraphs = [p.replace("in Ihrer Einrichtung", im_satz) for p in paragraphs]
     satz = " ".join((satz or "").split())
-    if satz and paragraphs:
-        paragraphs = [paragraphs[0]] + [p for p in paragraphs[1:] if "{dass_sie}" not in p]
     filled = [" ".join(fill(p, values).split()) for p in paragraphs]
-    if satz and filled:
-        filled.insert(1, satz)
+    if not satz or not filled:
+        return filled
+    generic = next((i for i, p in enumerate(paragraphs) if i > 0 and "{dass_sie}" in p), None)
+    if generic is None:
+        filled.insert(1, satz)                       # Pflege: own paragraph after the opening one
+        return filled
+    follow = " " + fill(ELEKTRO_SATZ_FOLLOW, values) if "{moeglichkeit}" in paragraphs[generic] else ""
+    del filled[generic]
+    filled.insert(1, satz + follow)                  # Elektroniker: instead of "dass Sie {dass_sie}"
     return filled
 
 
@@ -587,8 +596,9 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
     values = {"firma": company.name, "bei_firma": bei_firma(company.name), "beginn": company.beginn,
               "startdatum": start_text(company.beginn, getattr(company, "ad_start", "")),
               "ort": getattr(company, "ort", "") or company.city.split(" ", 1)[-1]}
-    if (getattr(company, "firma_im_satz", "") or "").strip():
-        values["bei_firma"] = company.firma_im_satz.strip()        # the finder's "beim Seniorenzentrum ..."
+    values["firma_im_satz"] = (getattr(company, "firma_im_satz", "") or "").strip()
+    if values["firma_im_satz"]:
+        values["bei_firma"] = values["firma_im_satz"]              # the finder's "beim Seniorenzentrum ..."
     from firmensatz import kurz_ok
     values["firmensatz_kurz"] = " ".join(company.firmensatz_kurz.split()) if kurz_ok(company) else ""
     if bereich.specialty_mode == "elektro":
@@ -795,7 +805,7 @@ def elektro_values(fach: str) -> dict[str, str]:
 
 ELEKTRO_PARAGRAPHS = [
     "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Algerien. Hiermit bewerbe ich mich um "
-    "einen Ausbildungsplatz zum {titel}.",
+    "einen Ausbildungsplatz zum {titel} {firma_im_satz}.",
     "Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
     "Ausbildung {moeglichkeit}.",
     "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich selbst "
@@ -805,17 +815,21 @@ ELEKTRO_PARAGRAPHS = [
     "dieser Beruf der richtige für mich ist. Besonders gern habe ich nachvollzogen, wie Fehler gefunden und behoben "
     "werden. Dass mein Einsatz und meine Disziplin dabei anerkannt wurden, hat mich zusätzlich bestärkt, und die "
     "Zusammenarbeit im Team hat mir viel Freude gemacht.",
-    "In der Ausbildung möchte ich deshalb nicht nur lernen, {tun}, sondern auch verstehen, {warum}. Diese Neugier "
-    "möchte ich als {titel} weiterentwickeln und mich langfristig in Ihrem Betrieb engagieren.",
+    "In der Ausbildung möchte ich lernen, wie Ihr Team arbeitet, und von Ihren erfahrenen Kolleginnen und Kollegen "
+    "so viel wie möglich mitnehmen. Mein Ziel ist, nach der Ausbildung bei Ihnen zu bleiben und selbst Verantwortung "
+    "zu übernehmen.",
     "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
-    "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Außerdem möchte ich an "
-    "Fortbildungen und Workshops im Elektrobereich teilnehmen und als verlässlicher Teil Ihres Teams meine "
-    "Kolleginnen und Kollegen unterstützen.",
+    "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Ich lerne gern dazu und "
+    "möchte neben der Ausbildung auch an Kursen und Weiterbildungen teilnehmen, zum Beispiel bei der IHK oder der "
+    "Innung. Mein Ziel ist, dass sich mein Team bald auf mich verlassen kann.",
     "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
     "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
 ]
+# With a Job Finder company sentence it replaces the generic "Bei Ihnen spricht mich besonders an, dass Sie
+# {dass_sie}." - the specialty part stays, joined so that it fits any finder sentence.
+ELEKTRO_SATZ_FOLLOW = "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
-ELEKTRO_VERSION = 4          # 4: "wohne in Algerien", Anlagen as a list with dashes
+ELEKTRO_VERSION = 5          # 4: "wohne in Algerien", Anlagen as a list; 5: new text (Dec 2026) + {firma_im_satz}
 
 
 def elektroniker_job(folder: str = "") -> "Bereich":

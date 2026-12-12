@@ -53,6 +53,10 @@ on Windows they run directly). Expected: all tests pass.
      sentence in the e-mail, strict rules (ok + hoch/mittel + clean text),
      page-overflow fallback kurz → neutral, side file merge, review dialogs.
      The stored paragraph texts are unchanged (done at build time).
+   - 1.18: new Elektroniker letter text (user's, version 5, old kept as
+     bereich_v4.json); {firma_im_satz} at the end of P1 (optional placeholder);
+     firmensatz + "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
+     replaces the dass_sie paragraph.
      The Anschreiben paragraph texts were NOT changed – the user will rewrite
      them later.
 

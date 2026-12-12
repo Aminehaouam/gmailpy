@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
-from bereiche import (ELEKTRO_FACH, MIGRATION_ERROR, MIGRATION_MARK, NEW_APP, PREVIOUS_MARK,  # noqa: E402
+from bereiche import (ELEKTRO_FACH, ELEKTRO_PARAGRAPHS, MIGRATION_ERROR, MIGRATION_MARK, NEW_APP, PREVIOUS_MARK,  # noqa: E402
                       BereichStore, build_application, detect_fach, elektro_values, fill, group_of, letter_values)
 from pflege_csv import AssetError, Company, CsvRunner, select_companies  # noqa: E402
 from test_pflege_csv import HEADER, _pdf, _png  # noqa: E402
@@ -96,12 +96,13 @@ def approved_letter(titel, group):
         "dieser Beruf der richtige für mich ist. Besonders gern habe ich nachvollzogen, wie Fehler gefunden und "
         "behoben werden. Dass mein Einsatz und meine Disziplin dabei anerkannt wurden, hat mich zusätzlich bestärkt, "
         "und die Zusammenarbeit im Team hat mir viel Freude gemacht.",
-        f"In der Ausbildung möchte ich deshalb nicht nur lernen, {tun}, sondern auch verstehen, {warum}. Diese "
-        f"Neugier möchte ich als {titel} weiterentwickeln und mich langfristig in Ihrem Betrieb engagieren.",
+        "In der Ausbildung möchte ich lernen, wie Ihr Team arbeitet, und von Ihren erfahrenen Kolleginnen und "
+        "Kollegen so viel wie möglich mitnehmen. Mein Ziel ist, nach der Ausbildung bei Ihnen zu bleiben und selbst "
+        "Verantwortung zu übernehmen.",
         "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
-        "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Außerdem möchte ich an "
-        "Fortbildungen und Workshops im Elektrobereich teilnehmen und als verlässlicher Teil Ihres Teams meine "
-        "Kolleginnen und Kollegen unterstützen.",
+        "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Ich lerne gern dazu und "
+        "möchte neben der Ausbildung auch an Kursen und Weiterbildungen teilnehmen, zum Beispiel bei der IHK oder der "
+        "Innung. Mein Ziel ist, dass sich mein Team bald auf mich verlassen kann.",
         "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
         "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
     ]
@@ -191,7 +192,7 @@ def test_migration_backs_up_and_replaces_old_documents(tmp_path):
     _new_app(tmp_path)
     store.auto_import([tmp_path])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 4
+    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 5
     assert "alter Text Studium" not in json.dumps(elektro.paragraphs)
     assert (elektro.path / MIGRATION_MARK).exists()
     backups = list(store.root.glob("elektroniker_backup_*"))
@@ -260,7 +261,7 @@ def test_after_the_18_update_only_text_and_settings_are_replaced(tmp_path):
     assert not store.get("elektroniker").ready                  # old text: blocked until updated
     store.auto_import([tmp_path / "no_html_here"])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.version == 4 and not elektro.anlagen_inline
+    assert elektro.ready and elektro.version == 5 and not elektro.anlagen_inline
     assert "{dass_sie}" in " ".join(elektro.paragraphs) and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
     assert (folder / "basis.pdf").read_bytes() == before
     assert len(list(store.root.glob("elektroniker_backup_*"))) == 1
@@ -336,10 +337,22 @@ def test_version_3_letter_is_updated_without_touching_anything_else(tmp_path):
     (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     (folder / MIGRATION_MARK).write_text("x", encoding="utf-8")
     elektro = BereichStore(tmp_path / "data").get("elektroniker")
-    assert elektro.version == 4 and not elektro.anlagen_inline
-    assert "wohne in Algerien. Hiermit" in elektro.paragraphs[0] and "Tébessa" not in elektro.paragraphs[0]
-    assert elektro.shift == 40 and elektro.gap == 7 and elektro.paragraphs[1:] == data["paragraphs"][1:]
+    assert elektro.version == 5 and not elektro.anlagen_inline
+    assert elektro.paragraphs == ELEKTRO_PARAGRAPHS                              # the new text
+    assert elektro.shift == 40 and elektro.gap == 7                              # settings kept
     assert (folder / MIGRATION_MARK).exists()
+    assert json.loads((folder / "bereich_v3.json").read_text(encoding="utf-8"))["version"] == 3   # backup
+
+
+def test_version_4_letter_gets_the_new_text(tmp_path):
+    store = BereichStore(tmp_path / "data")
+    folder = store.root / "elektroniker"
+    data = json.loads((folder / "bereich.json").read_text(encoding="utf-8"))
+    data.update(version=4, paragraphs=["alter Text"], shift=41)
+    (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    elektro = BereichStore(tmp_path / "data").get("elektroniker")
+    assert elektro.version == 5 and elektro.paragraphs == ELEKTRO_PARAGRAPHS and elektro.shift == 41
+    assert json.loads((folder / "bereich_v4.json").read_text(encoding="utf-8"))["paragraphs"] == ["alter Text"]
 
 
 def test_short_cv_note_fits_one_line():
@@ -368,8 +381,38 @@ def test_firmensatz_replaces_the_generic_company_paragraph(store):
         assert letter.count(satz) == 1 and c.satz_used == "lang"
         assert "Bei Ihnen spricht mich besonders an" not in letter and "Dadurch sehe ich" not in letter
         assert letter.index("Hiermit bewerbe ich mich") < letter.index(satz) < letter.index("Meine Begeisterung")
+        moeglichkeit = elektro_values(fach)["moeglichkeit"]
+        assert f"{satz} Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}." in letter
+        titel = f"Elektroniker für {fach}" if fach else "Elektroniker"
+        assert f"Ausbildungsplatz zum {titel} bei der Elektro Muster GmbH." in letter
         body = fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
         assert body.count(kurz) == 1 and "{" not in body and "  " not in body
         c.sicherheit = "niedrig"                                                   # unsure: neutral again
         again = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
-        assert again == neutral and kurz not in fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
+        assert satz not in again and "Bei Ihnen spricht mich besonders an" in again      # generic paragraph back
+        assert "bei der Elektro Muster GmbH." in again                                 # the name rule still applies
+        assert kurz not in fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
+
+
+def test_without_finder_data_the_opening_sentence_is_unchanged(store):
+    from pypdf import PdfReader
+    b = store.get("elektroniker")
+    c = company("Betriebstechnik", name="Elektro Muster GmbH")
+    letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
+    assert "Ausbildungsplatz zum Elektroniker für Betriebstechnik. Bei Ihnen spricht mich besonders an" in letter
+    c.firma_im_satz = "bei der Elektro Muster GmbH"                 # name only, no sentence
+    letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
+    assert "für Betriebstechnik bei der Elektro Muster GmbH. Bei Ihnen spricht mich besonders an" in letter
+
+
+@pytest.mark.parametrize("fach", CASES, ids=[f or "NEUTRAL" for f in CASES])
+def test_longest_case_still_fits_or_falls_back(store, fach):
+    """Longest name + longest specialty + a 35-word sentence: one page, never an error."""
+    from pypdf import PdfReader
+    c = company(fach)
+    c.firma_im_satz = "bei der " + LONG
+    c.firmensatz = " ".join(["Schaltanlagenbau"] * 34) + "."
+    c.firmensatz_kurz = "Ihre Schaltanlagen für Stadtwerke sprechen mich an."
+    c.satz_status, c.sicherheit = "ok", "hoch"
+    pdf = PdfReader(io.BytesIO(build_application(store.get("elektroniker"), c)))
+    assert len(pdf.pages) == 9 and c.satz_used in ("lang", "kurz", "")
