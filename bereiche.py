@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 APP_DIR = Path(__file__).resolve().parent
 FONT_DIR = APP_DIR / "assets" / "fonts"
 SENDER = ["Amine Haouam", "Cité El Zouhour 1", "12017 Tébessa", "Algerien"]
-BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als {beruf} ab {startdatum}.\n\n"
+BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als {beruf} ab {startdatum}. {firmensatz_kurz}\n\n"
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -553,7 +553,32 @@ def fill(template: str, values: dict[str, str]) -> str:
         template = re.sub(r"\b([Bb])ei \{firma\}", lambda m: "{Bei_firma}" if m.group(1) == "B" else "{bei_firma}",
                           template)
         values = {**values, "Bei_firma": values["bei_firma"][:1].upper() + values["bei_firma"][1:]}
+    for key in OPTIONAL:               # no company sentence: the placeholder goes, with the space before it
+        if "{" + key + "}" in template and not (values.get(key) or "").strip():
+            template = re.sub(r"[ \t]*\{" + key + r"\}", "", template)
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+OPTIONAL = ("firmensatz_kurz", "firmensatz")
+
+
+def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], satz: str = "") -> list[str]:
+    """The filled paragraphs of the Anschreiben.  firma_im_satz (if valid)
+    replaces "in Ihrer Einrichtung"; *satz* (the finder's firmensatz) becomes
+    its own paragraph right after the opening one and replaces the generic
+    company paragraph of the Elektroniker letter ("Bei Ihnen spricht mich
+    besonders an, dass Sie {dass_sie} ...")."""
+    paragraphs = list(bereich.paragraphs)
+    im_satz = (getattr(company, "firma_im_satz", "") or "").strip()
+    if im_satz:
+        paragraphs = [p.replace("in Ihrer Einrichtung", im_satz) for p in paragraphs]
+    satz = " ".join((satz or "").split())
+    if satz and paragraphs:
+        paragraphs = [paragraphs[0]] + [p for p in paragraphs[1:] if "{dass_sie}" not in p]
+    filled = [" ".join(fill(p, values).split()) for p in paragraphs]
+    if satz and filled:
+        filled.insert(1, satz)
+    return filled
 
 
 def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
@@ -562,6 +587,10 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
     values = {"firma": company.name, "bei_firma": bei_firma(company.name), "beginn": company.beginn,
               "startdatum": start_text(company.beginn, getattr(company, "ad_start", "")),
               "ort": getattr(company, "ort", "") or company.city.split(" ", 1)[-1]}
+    if (getattr(company, "firma_im_satz", "") or "").strip():
+        values["bei_firma"] = company.firma_im_satz.strip()        # the finder's "beim Seniorenzentrum ..."
+    from firmensatz import kurz_ok
+    values["firmensatz_kurz"] = " ".join(company.firmensatz_kurz.split()) if kurz_ok(company) else ""
     if bereich.specialty_mode == "elektro":
         values.update(elektro_values(getattr(company, "fach", "") or NEUTRAL))
     else:
@@ -573,8 +602,37 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
 
 def build_application(bereich: Bereich, company: Any, today: date | None = None) -> bytes:
     """The Bereich's base file with the Anschreiben inserted at its position
-    (letter layout of Bewerbungs_App.html).  Raises LetterTooLong if the
-    letter does not fit on one page."""
+    (letter layout of Bewerbungs_App.html).  With a usable firmensatz (see
+    firmensatz.py) it is added as its own paragraph; if the letter then does
+    not fit on its page, the short sentence is tried, then the neutral
+    letter (noted in company.satz_note).  Raises LetterTooLong if even the
+    neutral letter does not fit."""
+    from firmensatz import decide, kurz_ok
+    use, why = decide(company)
+    tries = [("lang", company.firmensatz)] if use else []
+    if use and kurz_ok(company):
+        tries.append(("kurz", company.firmensatz_kurz))
+    tries.append(("", ""))
+    for n, (kind, satz) in enumerate(tries):
+        try:
+            data = _build_application(bereich, company, today, satz)
+        except LetterTooLong:
+            if n == len(tries) - 1:
+                raise
+            continue
+        note = why if not use else ("" if kind == "lang" else
+                                    "Firmensatz zu lang für die Seite - Kurzsatz verwendet" if kind == "kurz" else
+                                    "Firmensatz passt nicht auf die Seite - neutraler Brief")
+        for attr, value in (("satz_used", kind), ("satz_note", note)):
+            try:
+                setattr(company, attr, value)
+            except AttributeError:
+                pass
+        return data
+    raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
+
+
+def _build_application(bereich: Bereich, company: Any, today: date | None, satz: str) -> bytes:
     from pypdf import PdfReader, PdfWriter
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
@@ -609,8 +667,8 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     top = y + (293.63 - 238.77 - 2 * 17.04)
     line(left, top, company.anrede)
     y = top + 22
-    for paragraph in bereich.paragraphs:
-        for text in _wrap(" ".join(fill(paragraph, values).split()), regular, 11, right - left + 0.5):
+    for paragraph in letter_paragraphs(bereich, company, values, satz):
+        for text in _wrap(paragraph, regular, 11, right - left + 0.5):
             line(left, y, text)
             y += 12
         y += bereich.gap

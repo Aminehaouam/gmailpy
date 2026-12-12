@@ -620,6 +620,7 @@ $("go").onclick = async () => {
   let r;
   try { r = await api("/api/review"); } catch (e) { return; }
   if (r.needed) return reviewDialog(r);
+  if (r.sentences) return satzDialog(r);
   if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(a.applications)} companies get a real e-mail, one every ${S.options.delay} s or more, at most ${S.options.limit} per day.`, "Start sending", true))) return;
   post("/api/start", {});
 };
@@ -629,9 +630,9 @@ function reviewDialog(r) {
   const opts = (sel) => r.choices.map((c) => `<option value="${esc(c)}" ${c === sel ? "selected" : ""}>${c ? "Elektroniker für " + esc(c) : "Neutral (Elektroniker)"}</option>`).join("");
   dialog(`<h3>Check the specialties</h3><p>Every company gets the letter for its specialty. It is read from the job ad; unclear ones get the neutral letter. Change any you like.</p>
     <div class="row" style="margin-top:8px"><input type="text" id="rq" placeholder="Filter …" style="width:260px"><span class="muted small" id="rc"></span></div>
-    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Place</th><th>Letter</th></tr></thead><tbody id="rbody">
+    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Place</th><th>Letter</th>${r.sentences ? "<th>Company sentence</th>" : ""}</tr></thead><tbody id="rbody">
     ${r.companies.map((c, i) => `<tr data-i="${i}"><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.ort)}</td>
-      <td><select data-email="${esc(c.email)}">${opts(c.fach)}</select>${c.fach !== c.detected ? ' <span class="pill ok">changed</span>' : ""}</td></tr>`).join("")}
+      <td><select data-email="${esc(c.email)}">${opts(c.fach)}</select>${c.fach !== c.detected ? ' <span class="pill ok">changed</span>' : ""}</td>${r.sentences ? `<td>${satzCell(c.satz)}</td>` : ""}</tr>`).join("")}
     </tbody></table></div>
     <div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Start with these letters</button></div>`, true);
   const filter = () => {
@@ -647,6 +648,41 @@ function reviewDialog(r) {
     closeDialog();
     if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length)} companies get a real e-mail.`, "Start sending", true))) return;
     post("/api/start", {specialties: chosen});
+  };
+}
+
+function satzCell(z) {
+  if (!z) return "";
+  const links = (z.quelle || "").split(/[\s|]+/).filter((u) => /^https?:\/\//.test(u))
+    .map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40))}</a>`).join(" ");
+  const used = z.used.startsWith("ja");
+  return `<span class="pill ${used ? "ok" : "no"}">${used ? "used" + (z.used.includes("kurz") ? " (short)" : "") : "not used"}</span>
+    ${z.sicherheit ? `<span class="muted small">${esc(z.sicherheit)}</span>` : ""}
+    ${z.text ? `<div>${esc(z.text)}</div>` : ""}${z.kurz ? `<div class="muted small">E-mail: ${esc(z.kurz)}</div>` : ""}
+    ${z.fakt ? `<div class="muted small">Source text: „${esc(z.fakt)}“</div>` : ""}${links ? `<div class="small">${links}</div>` : ""}
+    ${z.im_satz ? `<div class="muted small">Name in text: ${esc(z.im_satz)}</div>` : ""}
+    ${!used && z.why ? `<div class="muted small">Why not: ${esc(z.why)}</div>` : ""}`;
+}
+
+function satzDialog(r) {
+  const used = r.companies.filter((c) => c.satz && c.satz.used.startsWith("ja")).length;
+  dialog(`<h3>Check the company sentences</h3><p>${fmt(used)} of ${fmt(r.companies.length)} letters get the company sentence from the Job Finder. Check each one against its source. All others get the neutral letter.</p>
+    <div class="row" style="margin-top:8px"><input type="text" id="rq" placeholder="Filter …" style="width:260px"><span class="muted small" id="rc"></span></div>
+    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Company sentence</th></tr></thead><tbody id="rbody">
+    ${r.companies.map((c) => `<tr><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${satzCell(c.satz)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Start with these letters</button></div>`, true);
+  const filter = () => {
+    const q = $("rq").value.toLowerCase(); let n = 0;
+    document.querySelectorAll("#rbody tr").forEach((tr) => { const on = tr.textContent.toLowerCase().includes(q); tr.style.display = on ? "" : "none"; n += on; });
+    $("rc").textContent = `${fmt(n)} of ${fmt(r.companies.length)}`;
+  };
+  $("rq").oninput = filter; filter();
+  $("dNo").onclick = closeDialog;
+  $("dYes").onclick = async () => {
+    closeDialog();
+    if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length)} companies get a real e-mail.`, "Start sending", true))) return;
+    post("/api/start", {});
   };
 }
 

@@ -800,3 +800,35 @@ def test_each_bereich_remembers_its_own_list(make_app, tmp_path, monkeypatch):
     app.bulk_bereich_var.set("Gastronomie / Hotel")                       # nothing used yet -> empty
     app._bereich_changed()
     assert app.bulk_csv_var.get() == ""
+
+
+def test_job_finder_sentences_are_checked_before_the_run(make_app, backend, tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    import gui
+    import test_pflege_csv as t
+    app, _script = make_app()
+    b = app.bereiche.get("pflege")
+    b.file("basis").write_bytes(t._pdf(5))
+    b.file("unterschrift").write_bytes(t._png())
+    path = tmp_path / "pflege_satz.csv"
+    row = t._satz_row()
+    path.write_text(";".join(row) + "\n" + ";".join(row.values()) + "\n", encoding="utf-8-sig")
+    connect(app)                                              # dry-run stays ON: nothing is sent
+    app.bulk_delay_var.set(0)
+    app.bulk_source_var.set("csv")
+    app.bulk_csv_var.set(str(path))
+    app.bulk_bereich_var.set("Pflegefachmann")
+    shown = []
+    monkeypatch.setattr(app, "ask_sentences", lambda companies: shown.append([c.firmensatz for c in companies]))
+    app.bulk_start_run()
+    assert shown == [[t.SATZ]] and app._bulk is None         # cancelled: nothing started
+    monkeypatch.setattr(app, "ask_sentences", lambda companies: True)
+    app.bulk_start_run()
+    assert _pump(app, lambda: app._bulk_state == "finished", timeout=30)
+    assert backend.sent == [] and backend.created == []
+    assert [i.state for i in app._bulk.items] == ["dry_run"]
+    dialog = gui.SentenceDialog(app, app._bulk.items[0].data and [app._bulk.items[0].data])
+    first = dialog.tree.get_children()[0]
+    assert dialog.tree.set(first, "used") == "ja" and dialog.tree.set(first, "satz") == t.SATZ
+    dialog.accept()
+    assert dialog.result is True

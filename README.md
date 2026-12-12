@@ -523,6 +523,29 @@ Ausbildung/Karriere pages (a few seconds per company, cached for 60 days in
 `website_cache.json`). The analysis warns when the same contact appears at
 two companies.
 
+**Company sentences from the Job Finder (1.17).** When the list (or a side
+file `<list>_firmensaetze.csv` next to it, matched by website domain, then by
+name) has the finder's columns (`firmensatz`, `firmensatz_kurz`,
+`firma_im_satz`, `satz_status`, `sicherheit`, `bildet_aus`, `quelle_url`,
+`fakt_original`, `email_bewerbung`, `ad_email` …):
+- the sentence is used ONLY when `satz_status` is `ok`, `sicherheit` is
+  `hoch`/`mittel` and the sentence is clean (ends with . ! ?, no { }, at most
+  35 words; the short one at most 18). Everything else gets the neutral letter
+  and e-mail of today, with the reason in the review;
+- Anschreiben: the sentence is its own paragraph after the opening one
+  (Elektroniker: it replaces the generic "Bei Ihnen spricht mich besonders an
+  …" paragraph). If the page overflows, the short sentence is used, then the
+  neutral letter;
+- e-mail: the short sentence right after the first sentence;
+- a valid `firma_im_satz` ("beim Seniorenzentrum St. Anna") replaces "bei
+  {firma}" and, in the Pflege letter, "in Ihrer Einrichtung";
+- `überspringen: schon beworben` → skipped as already applied; `bildet_aus =
+  nein` → skipped ("bildet laut Website nicht aus");
+- `email_bewerbung` beats info@; finder addresses count for "already sent";
+  `ansprechpartner` is used only when the list has no contact.
+Before the run the app shows every sentence with its source (web and classic
+window); the selection CSV and the Excel file have the same columns.
+
 **Bounces (1.16).** History → *Check Gmail for bounces* (or Gmail menu in
 the classic window) finds "Address not found" / "couldn't be delivered"
 replies; those addresses are never used again – the next address of the
@@ -820,6 +843,7 @@ runtime checks that no send/create/delete call exists.
 | `attachment_manager.py` | Safe draft modification, preservation checks, verification, recovery |
 | `database.py` | SQLite processing history (also bounced addresses) |
 | `firmen.py`, `vornamen.py` | Greeting rules, first names (gender), company-name cleaning and article |
+| `firmensatz.py` | Rules for the Job Finder company sentences (use / neutral, firma_im_satz, side file) |
 | `website.py` | Reads a company website (real name, Ausbildung contact, no-training note) with a cache |
 | `config.py` | Settings, defaults and file locations |
 | `secure_storage.py` | DPAPI-encrypted token storage |

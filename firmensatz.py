@@ -1,0 +1,164 @@
+"""
+firmensatz.py - The company sentences of the Ausbildung Job Finder
+(repo maps): when they may be used in the Anschreiben and the e-mail.
+
+The finder writes these columns into its CSV export (or into a side file
+"<list>_firmensaetze.csv"):
+
+    firma_offiziell, firma_im_satz, ansprechpartner, email_bewerbung, ad_email,
+    bildet_aus (ja/nein/unklar), berufe_ausbildung, firmensatz, firmensatz_kurz,
+    fakt_original, quelle_url, sicherheit (hoch/mittel/niedrig), satz_status
+
+A sentence is used ONLY when satz_status is "ok", the sentence passes the
+checks below and sicherheit is "hoch" or "mittel".  In every other case the
+letter and the e-mail are the neutral ones of today.  Lists without these
+columns work exactly as before.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from pathlib import Path
+from typing import Any
+
+SATZ_COLUMNS = ("firma_offiziell", "firma_im_satz", "ansprechpartner", "email_bewerbung", "ad_email",
+                "bildet_aus", "berufe_ausbildung", "firmensatz", "firmensatz_kurz", "fakt_original",
+                "quelle_url", "sicherheit", "satz_status")
+MAX_WORDS, MAX_WORDS_KURZ = 35, 18
+SKIP = "überspringen:"
+ALREADY_APPLIED = "schon beworben (JobFinder)"
+NO_TRAINING = "bildet laut Website nicht aus"
+UNSURE = "Firmensatz unsicher, nicht verwendet"
+_PREPOSITION = re.compile(r"^(bei|beim|bei der|bei dem|bei den|an der|am|im|in der|in dem|in den)\s+(.+)$")
+
+
+def norm_status(status: str) -> str:
+    return re.sub(r"\s+", " ", (status or "").strip()).lower().replace("ueberspringen", "überspringen")
+
+
+def is_skip(status: str, what: str) -> bool:
+    """satz_status "überspringen: <what> ..."."""
+    status = norm_status(status)
+    return status.startswith(SKIP) and status[len(SKIP):].strip().startswith(what)
+
+
+def sentence_problem(text: str, max_words: int) -> str:
+    """Why *text* cannot go into a letter ("" = fine)."""
+    text = (text or "").strip()
+    if not text:
+        return "leer"
+    if "{" in text or "}" in text:
+        return "enthält { oder }"
+    if not re.search(r"[.!?]$", text):
+        return "endet nicht mit . ! oder ?"
+    if len(text.split()) > max_words:
+        return f"mehr als {max_words} Wörter"
+    return ""
+
+
+def decide(company: Any) -> tuple[bool, str]:
+    """(use the firmensatz?, why not).  Never raises."""
+    status = norm_status(getattr(company, "satz_status", ""))
+    if not status:
+        return False, "Firmensatz noch nicht erstellt"
+    if status.startswith(SKIP):
+        return False, "JobFinder: " + status[len(SKIP):].strip()
+    if status != "ok":
+        return False, f"satz_status unbekannt: '{getattr(company, 'satz_status', '')}'"
+    problem = sentence_problem(getattr(company, "firmensatz", ""), MAX_WORDS)
+    if problem:
+        return False, f"Firmensatz ungültig ({problem})"
+    sicherheit = (getattr(company, "sicherheit", "") or "").strip().lower()
+    if sicherheit == "niedrig":
+        return False, UNSURE
+    if sicherheit not in ("hoch", "mittel"):
+        return False, f"Sicherheit fehlt/unbekannt ('{sicherheit}')"
+    return True, ""
+
+
+def kurz_ok(company: Any) -> bool:
+    """The short sentence may be used (only together with a usable firmensatz)."""
+    return decide(company)[0] and not sentence_problem(getattr(company, "firmensatz_kurz", ""), MAX_WORDS_KURZ)
+
+
+def valid_firma_im_satz(text: str, town: str = "") -> str:
+    """firma_im_satz cleaned ("beim Seniorenzentrum St. Anna") or "" when it
+    may not be used: it must start with a preposition (bei / beim / bei der
+    ...), have no "_" or CamelCase and not be only a town."""
+    from firmen import LEGAL, fold
+    text = re.sub(r"\s+", " ", (text or "").strip())
+    if not text or len(text) > 90 or "_" in text or "{" in text or "}" in text or "@" in text:
+        return ""
+    text = text[:1].lower() + text[1:]
+    match = _PREPOSITION.match(text)
+    if not match:
+        return ""
+    rest = match.group(2).strip()
+    if re.search(r"[a-zäöüß][A-ZÄÖÜ]|[A-ZÄÖÜ]{3,}[a-zäöüß]", re.sub(rf"(?<!\w){LEGAL}(?!\w)", " ", rest)):
+        return ""                                    # CamelCase ("StAnna", "AWOKulmbach")
+    words = re.sub(r"^(der|die|das|dem|den)\s+", "", rest, flags=re.I)
+    if not re.search(r"[A-Za-zÄÖÜäöüß]{2}", words):
+        return ""
+    if town and fold(words) in {fold(town), fold(town.split(" ", 1)[-1])}:
+        return ""                                    # only the town ("bei Bayreuth")
+    return text
+
+
+# -- side file "<list>_firmensaetze.csv" ------------------------------------------------------
+
+def side_file(csv_path: Path) -> Path | None:
+    """<list>_firmensaetze.csv next to the list (also for <list>_<Bereich>_kuratiert.csv)."""
+    csv_path = Path(csv_path)
+    stems = [csv_path.stem, re.sub(r"(_[A-Za-z]+)?_kuratiert$", "", csv_path.stem, flags=re.I)]
+    for stem in dict.fromkeys(stems):
+        candidate = csv_path.with_name(f"{stem}_firmensaetze.csv")
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _domain(url: str) -> str:
+    host = re.sub(r"^[a-z]+://", "", (url or "").strip().lower()).split("/", 1)[0].split(":", 1)[0]
+    return host[4:] if host.startswith("www.") else host
+
+
+def _name(text: str) -> str:
+    from pflege_csv import name_key
+    return name_key(text)
+
+
+def merge_side_file(rows: list[dict[str, str]], csv_path: Path) -> list[dict[str, str]]:
+    """When the list has no firmensatz columns but the side file exists, add
+    them: matched by website domain, else by normalised name.  The side file's
+    "status" is the sentence status (satz_status) - never the user's status."""
+    if not rows or any(k in rows[0] for k in ("firmensatz", "satz_status")):
+        return rows
+    path = side_file(csv_path)
+    if path is None:
+        return rows
+    try:
+        text = path.read_bytes().decode("utf-8-sig", errors="replace")
+    except OSError:
+        return rows
+    by_domain: dict[str, dict[str, str]] = {}
+    by_name: dict[str, dict[str, str]] = {}
+    for raw in csv.DictReader(io.StringIO(text), delimiter=";"):
+        side = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
+        side.setdefault("satz_status", side.get("status", ""))
+        if _domain(side.get("website", "")):
+            by_domain.setdefault(_domain(side["website"]), side)
+        if _name(side.get("name", "")):
+            by_name.setdefault(_name(side["name"]), side)
+    merged = []
+    for row in rows:
+        side = by_domain.get(_domain(row.get("website", ""))) if _domain(row.get("website", "")) else None
+        if side is None:
+            side = by_name.get(_name(row.get("name", "")))
+        row = dict(row)
+        for key in SATZ_COLUMNS:
+            if not row.get(key):
+                row[key] = (side or {}).get(key, "")
+        merged.append(row)
+    return merged

@@ -322,3 +322,217 @@ def test_already_sent_covers_all_own_addresses(tmp_path):
     asked = []
     cur = curate(rows, sent_check=lambda a: asked.append(a) or a == "vaf.de")
     assert cur.companies == [] and asked == ["vaf.de"]                              # the whole organisation
+
+
+# -- Job Finder company sentences (firmensatz) ------------------------------------------------------
+
+SATZ = "Mich spricht an, dass Ihr Haus eine eigene Pflegeschule hat und Auszubildende von Anfang an begleitet."
+KURZ = "Besonders spricht mich Ihre eigene Pflegeschule an."
+FINDER = {"firma_offiziell": "Seniorenzentrum St. Anna gGmbH", "firma_im_satz": "beim Seniorenzentrum St. Anna",
+          "firmensatz": SATZ, "firmensatz_kurz": KURZ, "fakt_original": "Wir haben eine eigene Pflegeschule.",
+          "quelle_url": "https://st-anna.de/ausbildung | https://st-anna.de/schule", "sicherheit": "hoch",
+          "satz_status": "ok", "bildet_aus": "ja", "status": "offen"}
+
+
+def _satz_row(**changes):
+    row = dict(rows()[0], name="Seniorenzentrum St. Anna", email="info@st-anna.de", website="https://www.st-anna.de",
+               contact="")
+    row.update(FINDER)
+    row.update(changes)
+    return row
+
+
+def _letter(bereich, company):
+    from pypdf import PdfReader
+    from bereiche import build_application
+    data = build_application(bereich, company)
+    assert check_pdf(data, expected_pages=6) is None
+    return " ".join(PdfReader(io.BytesIO(data)).pages[0].extract_text().split())
+
+
+def _clean(text):
+    assert "{" not in text and "}" not in text and "  " not in text and "\n\n\n" not in text and " \n" not in text
+    return text
+
+
+def test_ok_sentence_goes_into_letter_and_mail(bereich):
+    company = select_companies([_satz_row()])[0][0]
+    assert (company.firmensatz, company.sicherheit, company.satz_status) == (SATZ, "hoch", "ok")
+    assert company.firma_im_satz == "beim Seniorenzentrum St. Anna"
+    letter = _letter(bereich, company)
+    assert letter.count(SATZ) == 1 and company.satz_used == "lang"
+    assert "Ausbildungsplatz zum Pflegefachmann beim Seniorenzentrum St. Anna." in letter
+    assert "in Ihrer Einrichtung" not in letter
+    assert "Besonders interessiert mich an der Pflege" in letter                 # about the job: kept
+    # the sentence is its own paragraph right after the opening one
+    assert letter.index("Besonders interessiert mich") < letter.index(SATZ) < letter.index("Zurzeit engagiere")
+    body = _clean(mail_body(company))
+    assert body.count(KURZ) == 1
+    assert "als Pflegefachmann ab 2027. " + KURZ + "\n\nÜber eine Rückmeldung" in body
+
+
+@pytest.mark.parametrize("changes, why", [
+    ({"satz_status": "überspringen: keine Website"}, "JobFinder: keine website"),
+    ({"satz_status": "überspringen: kein lesbarer Text"}, "JobFinder: kein lesbarer text"),
+    ({"satz_status": "überspringen: kein konkreter Fakt"}, "JobFinder: kein konkreter fakt"),
+    ({"satz_status": ""}, "Firmensatz noch nicht erstellt"),
+    ({"sicherheit": "niedrig"}, "Firmensatz unsicher, nicht verwendet"),
+    ({"sicherheit": ""}, "Sicherheit fehlt"),
+    ({"firmensatz": "Bei {firma} lernt man viel."}, "enthält { oder }"),
+    ({"firmensatz": "Ihre Pflegeschule gefällt mir"}, "endet nicht"),
+    ({"firmensatz": " ".join(["Wort"] * 36) + "."}, "mehr als 35 Wörter"),
+    ({"firmensatz": ""}, "leer"),
+])
+def test_neutral_letter_and_mail_in_every_other_case(bereich, changes, why):
+    old = select_companies([_satz_row(**{k: "" for k in FINDER})])[0][0]       # a list without the columns
+    company = select_companies([_satz_row(firma_im_satz="", **changes)])[0][0]
+    assert why in company.satz_note
+    assert _clean(mail_body(company)) == mail_body(old)
+    assert _letter(bereich, company) == _letter(bereich, old) and company.satz_used == ""
+    assert SATZ not in mail_body(company) and KURZ not in mail_body(company)
+
+
+def test_old_list_without_columns_is_unchanged(bereich):
+    company = select_companies(rows())[0][0]
+    assert (company.firmensatz, company.satz_status, company.firma_im_satz) == ("", "", "")
+    body = _clean(mail_body(company))
+    assert "2028.\n\nÜber eine Rückmeldung freue ich mich." in body
+    assert "in Ihrer Einrichtung" in _letter(bereich, company)
+
+
+def test_short_sentence_too_long_is_left_out_of_the_mail():
+    company = select_companies([_satz_row(firmensatz_kurz=" ".join(["Wort"] * 19) + ".")])[0][0]
+    assert "Wort" not in _clean(mail_body(company))
+
+
+def test_finder_skip_reasons():
+    from firmensatz import ALREADY_APPLIED, NO_TRAINING
+    data = [_satz_row(name="A Heim", email="a@a-heim.de", website="", satz_status="überspringen: schon beworben"),
+            _satz_row(name="B Heim", email="b@b-heim.de", website="", satz_status="überspringen: keine E-Mail-Adresse"),
+            _satz_row(name="C Heim", email="c@c-heim.de", website="", bildet_aus="nein"),
+            _satz_row(name="D Heim", email="d@d-heim.de", website="", bildet_aus="unklar"),
+            _satz_row(name="E Heim", email="e@e-heim.de", website="", bildet_aus="")]
+    chosen, skipped = select_companies(data)
+    assert skipped[ALREADY_APPLIED] == ["A Heim"] and skipped["ohne E-Mail"] == ["B Heim"]
+    assert skipped[NO_TRAINING] == ["C Heim"] and NO_TRAINING == "bildet laut Website nicht aus"
+    assert {c.name for c in chosen} == {"D Heim", "E Heim"}
+
+
+@pytest.mark.parametrize("im_satz", ["bei StAnna", "bei_st_anna", "Seniorenzentrum St. Anna", "bei Stuttgart",
+                                     "beim {firma}", "", "bei der AWOKulmbach"])
+def test_invalid_firma_im_satz_falls_back(bereich, im_satz):
+    company = select_companies([_satz_row(firma_im_satz=im_satz, satz_status="")])[0][0]
+    assert company.firma_im_satz == ""
+    assert "Pflegefachmann in Ihrer Einrichtung" in _letter(bereich, company)
+
+
+def test_valid_firma_im_satz_forms():
+    from firmensatz import valid_firma_im_satz
+    assert valid_firma_im_satz("Bei der AWO Kulmbach") == "bei der AWO Kulmbach"
+    assert valid_firma_im_satz("beim Klinikum Nord gGmbH") == "beim Klinikum Nord gGmbH"        # GmbH is no CamelCase
+    assert valid_firma_im_satz("an der Universität Heidelberg") == "an der Universität Heidelberg"
+    assert valid_firma_im_satz("bei Bayreuth", "Bayreuth") == ""
+
+
+def test_firma_im_satz_replaces_bei_firma_also_without_sentence(bereich):
+    from bereiche import fill, letter_values
+    company = select_companies([_satz_row(satz_status="überspringen: keine Website")])[0][0]
+    values = letter_values(bereich, company)
+    assert fill("Ausbildung bei {firma}.", values) == "Ausbildung beim Seniorenzentrum St. Anna."
+    assert "beim Seniorenzentrum St. Anna" in _letter(bereich, company) and SATZ not in _letter(bereich, company)
+
+
+def test_page_overflow_uses_short_sentence_then_neutral(bereich, monkeypatch):
+    import bereiche
+    real = bereiche._build_application
+
+    def too_long_for(limit):
+        def build(b, company, today, satz):
+            if len(satz.split()) > limit:
+                raise bereiche.LetterTooLong("Anschreiben passt nicht auf eine Seite")
+            return real(b, company, today, satz)
+        return build
+    company = select_companies([_satz_row()])[0][0]
+    monkeypatch.setattr(bereiche, "_build_application", too_long_for(10))       # the long one does not fit
+    letter = _letter(bereich, company)
+    assert KURZ in letter and SATZ not in letter and company.satz_used == "kurz"
+    assert "Kurzsatz" in company.satz_note
+    monkeypatch.setattr(bereiche, "_build_application", too_long_for(0))        # nothing extra fits
+    letter = _letter(bereich, company)
+    assert KURZ not in letter and SATZ not in letter and company.satz_used == ""
+    assert "neutraler Brief" in company.satz_note
+
+
+def test_finder_addresses_and_contact_fallback():
+    row = _satz_row(email="info@st-anna.de", email_bewerbung="bewerbung@st-anna.de",
+                    ad_email="p.berg@st-anna-gruppe.de", ansprechpartner="Frau Anna Berg")
+    company = select_companies([row])[0][0]
+    assert company.email == "bewerbung@st-anna.de"                              # preferred over info@
+    assert {"info@st-anna.de", "bewerbung@st-anna.de", "p.berg@st-anna-gruppe.de"} <= set(company.own_addresses)
+    assert company.anrede == "Sehr geehrte Frau Berg,"                         # ansprechpartner as fallback
+    listed = select_companies([dict(row, contact="Herr Tom Bauer (Heimleitung)")])[0][0]
+    assert listed.anrede == "Sehr geehrter Herr Bauer,"                        # the list's contact wins
+    _chosen, skipped = select_companies([row], sent=["p.berg@st-anna-gruppe.de"])
+    assert skipped["schon beworben"] == ["Seniorenzentrum St. Anna"]
+
+
+def test_side_file_is_merged_by_domain_then_name(tmp_path):
+    lines = ["Seniorenzentrum St. Anna;Pflegeheim;Hauptstr. 1, 70173 Stuttgart;https://www.st-anna.de;info@st-anna.de;;;;;;0;;",
+             "Haus Linde;Pflegeheim;Weg 2, 70173 Stuttgart;;info@linde-heim.de;;;;;;0;;",
+             "Haus Eiche;Pflegeheim;Weg 3, 70173 Stuttgart;;info@eiche-heim.de;;;;;;0;;"]
+    path = _csv(tmp_path, lines)
+    side = tmp_path / "liste_firmensaetze.csv"
+    side.write_text("name;website;firma_offiziell;firma_im_satz;firmensatz;firmensatz_kurz;fakt_original;"
+                    "quelle_url;sicherheit;status\n"
+                    f"St. Anna Seniorenzentrum (anderer Name);st-anna.de/kontakt;;beim Seniorenzentrum St. Anna;{SATZ};"
+                    f"{KURZ};Fakt;https://st-anna.de;hoch;ok\n"
+                    "Haus Linde;;;;;;;;;überspringen: keine Website\n", encoding="utf-8-sig")
+    data = read_csv(path)
+    assert data[0]["firmensatz"] == SATZ and data[0]["satz_status"] == "ok"      # by domain
+    assert data[1]["satz_status"] == "überspringen: keine Website"              # by name
+    assert data[2]["satz_status"] == "" and "status" not in data[2]             # my own status untouched
+    chosen = {c.name: c for c in select_companies(data)[0]}
+    assert chosen["Seniorenzentrum St. Anna"].firmensatz == SATZ
+    assert read_csv(_csv(tmp_path, lines))[0].get("firmensatz") == SATZ         # file next to it is found again
+
+
+def test_selection_and_workbook_show_the_sentences(tmp_path):
+    import csv as csv_mod
+    from pflege_csv import curate, write_selection, write_workbook
+    data = [_satz_row(), _satz_row(name="Haus B", email="info@haus-b.de", website="", sicherheit="niedrig")]
+    companies, _ = select_companies(data)
+    write_selection(companies, tmp_path / "auswahl.csv")
+    with open(tmp_path / "auswahl.csv", encoding="utf-8-sig") as fh:
+        out = {r["name"]: r for r in csv_mod.DictReader(fh, delimiter=";")}
+    anna = out["Seniorenzentrum St. Anna"]
+    assert (anna["firmensatz_verwendet"], anna["firmensatz"], anna["sicherheit"]) == ("ja", SATZ, "hoch")
+    assert anna["quelle_url"].startswith("https://st-anna.de") and anna["fakt_original"]
+    assert out["Haus B"]["firmensatz_verwendet"] == "nein"
+    assert out["Haus B"]["firmensatz_grund"] == "Firmensatz unsicher, nicht verwendet"
+    from openpyxl import load_workbook
+    write_workbook(curate(data), tmp_path / "k.xlsx")
+    sheet = load_workbook(tmp_path / "k.xlsx")["Auswahl"]
+    header = [c.value for c in sheet[1]]
+    assert {"firmensatz_verwendet", "firmensatz", "firmensatz_kurz", "quelle_url", "sicherheit", "fakt_original",
+            "firmensatz_grund"} <= set(header)
+
+
+def test_run_uses_the_sentence_in_the_sent_mail(gmail, db, config, backend, folder, bereich, tmp_path):
+    import email
+    import email.policy
+    path = tmp_path / "liste.csv"
+    keys = list(_satz_row().keys())
+    path.write_text(";".join(keys) + "\n" + ";".join(_satz_row().values()) + "\n", encoding="utf-8-sig")
+    config.data["bulk_delay_seconds"] = 0
+    runner = CsvRunner(gmail, db, config.data, path, bereich)
+    runner.scan(folder)
+    runner.load_drafts()
+    runner.step(True)                                                           # dry run: nothing created
+    assert backend.created == [] and backend.sent == [] and "Firmensatz verwendet" in runner.items[0].detail
+    runner = CsvRunner(gmail, db, config.data, path, bereich)
+    runner.scan(folder)
+    runner.load_drafts()
+    runner.step(False)                                                          # fake Gmail only
+    msg = email.message_from_bytes(backend.sent[0]["raw"], policy=email.policy.default)
+    text = next(p.get_content() for p in msg.walk() if p.get_content_type() == "text/plain").replace("\r\n", "\n")
+    assert text.count(KURZ) == 1 and "{" not in text and "  " not in text

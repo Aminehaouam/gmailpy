@@ -48,6 +48,11 @@ on Windows they run directly). Expected: all tests pass.
      ("beim …"/"bei der …"), website check with 60-day cache (`website.py`),
      always one application per organisation (domain or name+town), contact
      warning, no-training skip, Gmail bounce scan (table `bounced_addresses`).
+   - 1.17: Job Finder company sentences (`firmensatz.py`): own paragraph after
+     the opening one (Elektroniker: replaces the dass_sie paragraph), short
+     sentence in the e-mail, strict rules (ok + hoch/mittel + clean text),
+     page-overflow fallback kurz → neutral, side file merge, review dialogs.
+     The stored paragraph texts are unchanged (done at build time).
      The Anschreiben paragraph texts were NOT changed – the user will rewrite
      them later.
 

@@ -389,3 +389,21 @@ def test_updater_versions(monkeypatch):
     assert info["available"] and info["latest"] == "99.0.0"
     monkeypatch.setattr(updater, "latest_version", lambda timeout=8.0: None)
     assert updater.check()["offline"] and not updater.check()["available"]
+
+
+def test_review_shows_the_company_sentences(web, tmp_path):
+    import test_pflege_csv as t
+    call, c = web["call"], web["c"]
+    _ready_pflege(c)
+    path = tmp_path / "pflege_satz.csv"
+    rows = [t._satz_row(), t._satz_row(name="Haus B", email="info@haus-b.de", website="", sicherheit="niedrig")]
+    path.write_text(";".join(rows[0]) + "\n" + "\n".join(";".join(r.values()) for r in rows) + "\n",
+                    encoding="utf-8-sig")
+    c.set_list(str(path))
+    review = call("/api/review")
+    assert review["needed"] is False and review["sentences"] is True
+    by_name = {r["name"]: r["satz"] for r in review["companies"]}
+    anna = by_name["Seniorenzentrum St. Anna"]
+    assert (anna["used"], anna["text"], anna["kurz"], anna["sicherheit"]) == ("ja", t.SATZ, t.KURZ, "hoch")
+    assert anna["quelle"].startswith("https://st-anna.de") and anna["fakt"] and anna["im_satz"]
+    assert by_name["Haus B"]["used"] == "nein" and by_name["Haus B"]["why"] == "Firmensatz unsicher, nicht verwendet"

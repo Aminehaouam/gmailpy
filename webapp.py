@@ -36,7 +36,7 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+from pflege_csv import (satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
                         select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
@@ -531,9 +531,17 @@ class Controller:
                                         one_per_org=self.one_per_org)
         prios = set(self.priorities())
         rows = [{"email": c.email, "name": c.name, "ort": c.ort or c.city, "detected": c.fach,
-                 "fach": saved.get(c.email, c.fach), "ad": c.reason}
+                 "fach": saved.get(c.email, c.fach), "ad": c.reason, "satz": self._satz(c)}
                 for c in companies if c.priority in prios]
-        return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH)}
+        return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH),
+                "sentences": any(c.satz_status or c.firmensatz for c in companies if c.priority in prios)}
+
+    @staticmethod
+    def _satz(c) -> dict[str, str]:
+        """The finder's company sentence of one company, for checking it against its source."""
+        used, satz, kurz, quelle, sicherheit, fakt, why = satz_review(c)
+        return {"used": used, "text": satz, "kurz": kurz, "quelle": quelle, "sicherheit": sicherheit,
+                "fakt": fakt, "why": why, "im_satz": c.firma_im_satz}
 
     def _saved_specialties(self, b) -> dict[str, str]:
         try:

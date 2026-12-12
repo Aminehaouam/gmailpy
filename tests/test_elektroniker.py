@@ -350,3 +350,26 @@ def test_short_cv_note_fits_one_line():
     short = short_cv_note(note)
     assert short == "CV: Lebenslauf_Elektroniker_NEU.pdf is used (it replaces the older CV from the old app)."
     assert "C:\\" not in short and short_cv_note("") == ""
+
+
+def test_firmensatz_replaces_the_generic_company_paragraph(store):
+    from pypdf import PdfReader
+    from bereiche import BODY, build_application, fill, letter_values
+    satz = "Mich spricht an, dass Sie Schaltanlagen für Stadtwerke in der ganzen Region bauen und warten."
+    kurz = "Ihre Schaltanlagen für Stadtwerke sprechen mich an."
+    b = store.get("elektroniker")
+    for fach in ("Betriebstechnik", ""):
+        c = company(fach, name="Elektro Muster GmbH")
+        neutral = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
+        assert "Bei Ihnen spricht mich besonders an" in neutral
+        c.firmensatz, c.firmensatz_kurz, c.satz_status, c.sicherheit = satz, kurz, "ok", "mittel"
+        c.firma_im_satz = "bei der Elektro Muster GmbH"
+        letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
+        assert letter.count(satz) == 1 and c.satz_used == "lang"
+        assert "Bei Ihnen spricht mich besonders an" not in letter and "Dadurch sehe ich" not in letter
+        assert letter.index("Hiermit bewerbe ich mich") < letter.index(satz) < letter.index("Meine Begeisterung")
+        body = fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
+        assert body.count(kurz) == 1 and "{" not in body and "  " not in body
+        c.sicherheit = "niedrig"                                                   # unsure: neutral again
+        again = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
+        assert again == neutral and kurz not in fill(BODY, {**letter_values(b, c), "anrede": c.anrede})

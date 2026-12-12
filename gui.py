@@ -688,6 +688,61 @@ class SettingsDialog(_ModalDialog):
 GmailFactory = Callable[..., GmailClient]
 
 
+class SentenceDialog(tk.Toplevel):
+    """Job Finder company sentences: used or not, the sentence, its source and
+    why it is not used - checked before the run.  show() -> True = start."""
+
+    def __init__(self, parent: tk.Misc, companies: list):
+        super().__init__(parent)
+        from pflege_csv import satz_review
+        self.title("Firmensätze prüfen")
+        self.geometry("1250x620")
+        self.transient(parent)
+        self.result = False
+        rows = [(c, satz_review(c)) for c in companies]
+        used = sum(1 for _c, r in rows if r[0].startswith("ja"))
+        ttk.Label(self, wraplength=1200, justify="left", text=(
+            f"{used} von {len(rows)} Anschreiben bekommen den Firmensatz aus dem Job Finder (eigener Absatz nach dem "
+            "ersten; in der E-Mail der Kurzsatz). Alle anderen bekommen den neutralen Brief. Bitte jeden Satz mit "
+            "seiner Quelle vergleichen (Doppelklick kopiert die Quelle).")).pack(fill="x", padx=12, pady=(10, 6))
+        frame = ttk.Frame(self)
+        frame.pack(fill="both", expand=True, padx=12)
+        cols = (("firma", "Firma", 200), ("used", "Verwendet", 80), ("satz", "Firmensatz", 340),
+                ("kurz", "Kurzsatz (E-Mail)", 200), ("sicher", "Sicherheit", 70), ("fakt", "Fakt (Original)", 200),
+                ("quelle", "Quelle", 160), ("grund", "Grund (nicht verwendet)", 200))
+        self.tree = ttk.Treeview(frame, columns=[c[0] for c in cols], show="headings")
+        for key, title, width in cols:
+            self.tree.heading(key, text=title, anchor="w")
+            self.tree.column(key, width=width, anchor="w")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+        for c, (used_, satz, kurz, quelle, sicher, fakt, why) in rows:
+            self.tree.insert("", "end", values=(c.name, used_, satz, kurz, sicher, fakt, quelle,
+                                                "" if used_.startswith("ja") else why))
+        self.tree.bind("<Double-1>", self._copy_source)
+        bar = ttk.Frame(self)
+        bar.pack(fill="x", padx=12, pady=10)
+        ttk.Button(bar, text="Abbrechen", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Weiter", style="Accent.TButton", command=self.accept).pack(side="right", padx=(0, 6))
+
+    def _copy_source(self, _event=None) -> None:
+        selected = self.tree.selection()
+        if selected:
+            self.clipboard_clear()
+            self.clipboard_append(str(self.tree.set(selected[0], "quelle")))
+
+    def accept(self) -> None:
+        self.result = True
+        self.destroy()
+
+    def show(self) -> bool:
+        self.grab_set()
+        self.wait_window()
+        return self.result
+
+
 class SpecialtyDialog(tk.Toplevel):
     """Elektroniker: detected specialty per company, changeable before the
     run.  Returns {e-mail: specialty ("" = neutral)} or None (cancelled)."""
@@ -1727,6 +1782,8 @@ class App(tk.Tk):
                 overrides = self._review_specialties(csv_path, bereich, priorities)
                 if overrides is None:
                     return                          # cancelled: nothing is started
+            if not self._review_sentences(csv_path, bereich, priorities):
+                return                              # cancelled: nothing is started
             runner = CsvRunner(self.gmail, self.db, self.config_obj.data, csv_path, bereich, priorities,
                                sent=self.bereiche.sent_list(), fach_overrides=overrides,
                                one_per_org=True)
@@ -2305,6 +2362,21 @@ class App(tk.Tk):
         except OSError:
             pass
         return {c.email: result.get(c.email, c.fach) for c in companies}
+
+    def _review_sentences(self, csv_path: Path, bereich, priorities) -> bool:
+        """Job Finder lists: show every company sentence with its source
+        before anything is built (True = go on; lists without sentences: True)."""
+        from pflege_csv import bereich_rules, select_companies
+        companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), **bereich_rules(bereich),
+                                        one_per_org=True)
+        companies = [c for c in companies if c.priority in set(priorities)]
+        if not any(c.satz_status or c.firmensatz for c in companies):
+            return True
+        return bool(self.ask_sentences(companies))
+
+    @_modal
+    def ask_sentences(self, companies: list) -> bool:
+        return SentenceDialog(self, companies).show()
 
     @_modal
     def ask_specialties(self, companies: list) -> dict[str, str] | None:

@@ -40,6 +40,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from firmensatz import SATZ_COLUMNS
+
 log = logging.getLogger(__name__)
 
 JOB_TITLE = "Pflegefachmann"
@@ -138,7 +140,8 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     result = [{(k or "").strip().lower(): (v or "").strip() for k, v in row.items()} for row in rows]
     if result and "firma" in result[0] and "name" not in result[0]:
         result = [from_job_finder(row) for row in result]
-    return result
+    from firmensatz import merge_side_file
+    return merge_side_file(result, Path(path))
 
 
 def from_job_finder(row: dict[str, str]) -> dict[str, str]:
@@ -163,6 +166,7 @@ def from_job_finder(row: dict[str, str]) -> dict[str, str]:
         "specialty": row.get("fachrichtung", ""),
         "evidence_text": row.get("stellenbeschreibung", ""),
         "type": row.get("ausbildungsberuf", ""),
+        **{key: row[key] for key in SATZ_COLUMNS if key in row},     # the finder's company sentences
     }
 
 
@@ -193,6 +197,19 @@ class Company:
     contact: str = ""           # contact of the list ("Frau Petra Klein (Heimleitung)")
     ad_start: str = ""          # start date of the job ad ("2027-09-01")
     note: str = ""              # what was changed / found (shown in the results)
+    # from the Job Finder (all "" in old lists): see firmensatz.py
+    firma_im_satz: str = ""     # "beim Seniorenzentrum St. Anna" (only if valid)
+    firmensatz: str = ""
+    firmensatz_kurz: str = ""
+    satz_status: str = ""       # "ok" / "überspringen: <Grund>" / ""
+    sicherheit: str = ""        # hoch / mittel / niedrig
+    bildet_aus: str = ""        # ja / nein / unklar
+    quelle_url: str = ""
+    fakt_original: str = ""
+    email_bewerbung: str = ""   # application address found by the finder
+    ad_email: str = ""          # address of the job ad
+    satz_used: str = ""         # what the letter used: "lang" / "kurz" / "" (neutral)
+    satz_note: str = ""         # why the sentence was not used (review)
 
     @property
     def own_addresses(self) -> list[str]:
@@ -201,12 +218,14 @@ class Company:
         all of them, so the company never gets a 2nd application through
         another of its addresses.  Free-mail and foreign domains are left out."""
         key = domain_key(self.email)
-        return [self.email] + [e for e in self.other_emails if domain_key(e) == key and e != self.email][:4]
+        own = [self.email] + [e for e in self.other_emails if domain_key(e) == key and e != self.email][:4]
+        return own + [e for e in (self.email_bewerbung, self.ad_email) if e and e not in own]
 
 
 def _emails_of(row: dict[str, str]) -> list[str]:
     found: list[str] = []
-    for value in (row.get("email", ""), row.get("other_emails", ""), row.get("osm_email", "")):
+    for value in (row.get("email", ""), row.get("other_emails", ""), row.get("osm_email", ""),
+                  row.get("email_bewerbung", ""), row.get("ad_email", "")):
         for part in re.split(r"[\s,;|]+", value):
             part = part.strip().strip(".").lower()
             if part.startswith("mailto:"):
@@ -297,14 +316,22 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         row_reasons[index] = reason
 
     from firmen import clean_company_name, resolve_greeting
+    from firmensatz import ALREADY_APPLIED, NO_TRAINING as FINDER_NO_TRAINING, is_skip, valid_firma_im_satz
     from website import NO_TRAINING
     by_name: dict[str, str] = {}
     alias: dict[str, str] = {}          # e-mail domain -> organisation
     for index, row in enumerate(rows):
         name = re.sub(r"\s+", " ", row.get("name", "")).strip()
         emails = _emails_of(row)
-        if not name or not emails:
+        status = row.get("satz_status", "")
+        if is_skip(status, "schon beworben"):
+            skip(ALREADY_APPLIED, row)
+            continue
+        if not name or not emails or is_skip(status, "keine e-mail"):
             skip("ohne E-Mail", row)
+            continue
+        if (row.get("bildet_aus") or "").strip().lower() == "nein":
+            skip(FINDER_NO_TRAINING, row)
             continue
         checked = f"{row.get('type', '')} {name}" + (f" {row.get('ad_title', '')}" if exclude_ad_title else "")
         if never is not None and never.search(checked):
@@ -315,6 +342,10 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         chosen = main if main in emails and _rank_address(main) < 100 else ranked[0]
         if prefer_apply_address:
             chosen = _apply_address(chosen, emails)
+        found = (row.get("email_bewerbung") or "").strip().lower()
+        if found in emails and found != chosen and _rank_address(found) < 100 and \
+                (not main or _GENERIC.match(chosen.split("@", 1)[0]) or _rank_address(chosen) >= 100):
+            chosen = found                  # the finder's application address instead of info@
         if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
             skip("schon beworben", row)
             continue
@@ -326,16 +357,32 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         address = re.match(r"^(.+?),\s*(\d{5})\s+(.+)$", row.get("address") or "")
         town = address.group(3) if address else ""
         clean = clean_company_name(name, town)
-        anrede, line2 = address_line(resolve_greeting(chosen, row.get("contact", "")), row.get("contact", ""))
+        official = clean_company_name(row.get("firma_offiziell", ""), town) if row.get("firma_offiziell") else None
+        if clean.unclear and official is not None and not official.unclear:
+            clean = official                # the finder read the real name on the website
+        contact = row.get("contact", "")
+        if not contact.strip() and re.match(r"^(Frau|Herr)\s+\S", (row.get("ansprechpartner") or "").strip()):
+            contact = row["ansprechpartner"].strip()        # fallback only: never overrides a listed contact
+        anrede, line2 = address_line(resolve_greeting(chosen, contact), contact)
         start_year = (row.get("ad_start") or "")[:4]
         company = Company(
             name=clean.name, raw_name=name, unclear=clean.unclear, website=row.get("website", ""),
-            contact=row.get("contact", ""), ad_start=row.get("ad_start", ""), email=chosen, priority=priority, reason=why, kind=row.get("type", ""),
+            contact=contact, ad_start=row.get("ad_start", ""), email=chosen, priority=priority, reason=why, kind=row.get("type", ""),
             street=address.group(1) if address else "", city=f"{address.group(2)} {address.group(3)}" if address else "",
             anrede=anrede, line2=line2, beginn=start_year if start_year.isdigit() and start_year >= "2027" else "2027",
             score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
             other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
-            ort=address.group(3) if address else "")
+            ort=address.group(3) if address else "",
+            firma_im_satz=valid_firma_im_satz(row.get("firma_im_satz", ""), town),
+            **{key: (row.get(key) or "").strip() for key in ("firmensatz", "firmensatz_kurz", "satz_status",
+                                                              "sicherheit", "bildet_aus", "quelle_url",
+                                                              "fakt_original")},
+            email_bewerbung=(row.get("email_bewerbung") or "").strip().lower() if
+            (row.get("email_bewerbung") or "").strip().lower() in emails else "",
+            ad_email=(row.get("ad_email") or "").strip().lower() if
+            (row.get("ad_email") or "").strip().lower() in emails else "")
+        from firmensatz import decide
+        company.satz_note = decide(company)[1]
         domain = domain_key(chosen)
         same_name = name_key(clean.name, town)
         key = alias.get(domain) or (by_name.get(same_name) if same_name else None) or domain
@@ -427,14 +474,15 @@ def write_workbook(curation: Curation, target: Path) -> None:
     chosen.title = "Auswahl"
     fach_col = ["fachrichtung (erkannt)"] if curation.show_fach else []
     chosen.append(["prioritaet", "prioritaet_text", "grund", "gewaehlte_email", "anrede", "empfaengerzeile",
-                   "beginn", "firmenname_im_brief", "name_pruefen"] + fach_col + original)
+                   "beginn", "firmenname_im_brief", "name_pruefen"] + fach_col + ["firma_im_satz"] + SATZ_HEADER
+                  + original)
     fills = {"A": "C6EFCE", "B": "DDEBF7", "C": "FFF2CC", "D": "F2F2F2"}
     for c in curation.companies:
         row = curation.rows[c.row_index] if 0 <= c.row_index < len(curation.rows) else {}
         fach = [c.fach or "neutral (unklar)"] if curation.show_fach else []
         chosen.append([c.priority, PRIORITY_TEXT[c.priority], c.reason, c.email, c.anrede, c.line2, c.beginn,
                        c.name, c.unclear and f"{c.unclear} - wird auf der Website gesucht"]
-                      + fach + [row.get(k, "") for k in original])
+                      + fach + [c.firma_im_satz] + satz_review(c) + [row.get(k, "") for k in original])
         for cell in chosen[chosen.max_row][:7]:
             cell.fill = PatternFill("solid", fgColor=fills[c.priority])
     left_out = book.create_sheet("Ausgelassen")
@@ -480,10 +528,10 @@ def write_selection(companies: list[Company], target: Path) -> None:
     with open(target, "w", newline="", encoding="utf-8-sig") as fh:
         writer = csv.writer(fh, delimiter=";")
         writer.writerow(["prioritaet", "grund", "name", "email", "strasse", "plz_ort", "anrede", "empfaengerzeile",
-                         "typ", "beginn", "weitere_emails"])
+                         "typ", "beginn", "weitere_emails", "firma_im_satz"] + SATZ_HEADER)
         for c in companies:
             writer.writerow([c.priority, c.reason, c.name, c.email, c.street, c.city, c.anrede, c.line2, c.kind,
-                             c.beginn, " ".join(c.other_emails)])
+                             c.beginn, " ".join(c.other_emails), c.firma_im_satz] + satz_review(c))
 
 
 # --------------------------------------------------------------------------
@@ -538,8 +586,24 @@ def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE) -> Path
 def mail_body(company: Company) -> str:
     """The e-mail text (bereiche.BODY) for a Pflegefachmann application."""
     from bereiche import BODY, fill, start_text
+    from firmensatz import kurz_ok
     return fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
-                       "startdatum": start_text(company.beginn, company.ad_start)})
+                       "startdatum": start_text(company.beginn, company.ad_start),
+                       "firmensatz_kurz": " ".join(company.firmensatz_kurz.split()) if kurz_ok(company) else ""})
+
+
+def satz_review(company: Company) -> list[str]:
+    """Review columns: used, firmensatz, kurz, quelle_url, sicherheit, fakt_original, reason."""
+    from firmensatz import decide
+    use, why = decide(company)
+    used = company.satz_used if company.satz_used else ("ja" if use else "nein")
+    return ["ja" if used in ("ja", "lang") else ("ja (kurz)" if used == "kurz" else "nein"),
+            company.firmensatz, company.firmensatz_kurz, company.quelle_url, company.sicherheit,
+            company.fakt_original, company.satz_note or why]
+
+
+SATZ_HEADER = ["firmensatz_verwendet", "firmensatz", "firmensatz_kurz", "quelle_url", "sicherheit",
+               "fakt_original", "firmensatz_grund"]
 
 
 def check_pdf(data: bytes, expected_pages: int = PAGES) -> str | None:
@@ -751,6 +815,10 @@ class CsvRunner:
         subject = fill(self.bereich.mail_subject, values)
         body = fill(BODY, {**values, "anrede": company.anrede})
         item.draft_subject = subject
+        satz = ("Firmensatz verwendet" + (" (kurz)" if company.satz_used == "kurz" else "")) if company.satz_used \
+            else (f"ohne Firmensatz: {company.satz_note}" if company.satz_status else "")
+        if company.satz_used or company.satz_status:
+            company.note = "; ".join(x for x in (company.note, satz) if x)
         if dry_run:
             item.state, item.detail = DRY, (f"PDF erstellt ({path.name}); würde an {company.email} gesendet - "
                                             f"{company.anrede}" + (f" - {company.note}" if company.note else ""))
