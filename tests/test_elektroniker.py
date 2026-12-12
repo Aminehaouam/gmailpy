@@ -102,7 +102,7 @@ def approved_letter(titel, group):
         "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
         "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Ich lerne gern dazu und "
         "möchte neben der Ausbildung auch an Kursen und Weiterbildungen teilnehmen, zum Beispiel bei der IHK oder der "
-        "Innung. Mein Ziel ist, dass sich mein Team bald auf mich verlassen kann.",
+        "Innung. Ich möchte, dass sich mein Team bald auf mich verlassen kann.",
         "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
         "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
     ]
@@ -192,7 +192,7 @@ def test_migration_backs_up_and_replaces_old_documents(tmp_path):
     _new_app(tmp_path)
     store.auto_import([tmp_path])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 5
+    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 6
     assert "alter Text Studium" not in json.dumps(elektro.paragraphs)
     assert (elektro.path / MIGRATION_MARK).exists()
     backups = list(store.root.glob("elektroniker_backup_*"))
@@ -261,7 +261,7 @@ def test_after_the_18_update_only_text_and_settings_are_replaced(tmp_path):
     assert not store.get("elektroniker").ready                  # old text: blocked until updated
     store.auto_import([tmp_path / "no_html_here"])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.version == 5 and not elektro.anlagen_inline
+    assert elektro.ready and elektro.version == 6 and not elektro.anlagen_inline
     assert "{dass_sie}" in " ".join(elektro.paragraphs) and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
     assert (folder / "basis.pdf").read_bytes() == before
     assert len(list(store.root.glob("elektroniker_backup_*"))) == 1
@@ -337,7 +337,7 @@ def test_version_3_letter_is_updated_without_touching_anything_else(tmp_path):
     (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     (folder / MIGRATION_MARK).write_text("x", encoding="utf-8")
     elektro = BereichStore(tmp_path / "data").get("elektroniker")
-    assert elektro.version == 5 and not elektro.anlagen_inline
+    assert elektro.version == 6 and not elektro.anlagen_inline
     assert elektro.paragraphs == ELEKTRO_PARAGRAPHS                              # the new text
     assert elektro.shift == 40 and elektro.gap == 7                              # settings kept
     assert (folder / MIGRATION_MARK).exists()
@@ -351,7 +351,7 @@ def test_version_4_letter_gets_the_new_text(tmp_path):
     data.update(version=4, paragraphs=["alter Text"], shift=41)
     (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     elektro = BereichStore(tmp_path / "data").get("elektroniker")
-    assert elektro.version == 5 and elektro.paragraphs == ELEKTRO_PARAGRAPHS and elektro.shift == 41
+    assert elektro.version == 6 and elektro.paragraphs == ELEKTRO_PARAGRAPHS and elektro.shift == 41
     assert json.loads((folder / "bereich_v4.json").read_text(encoding="utf-8"))["paragraphs"] == ["alter Text"]
 
 

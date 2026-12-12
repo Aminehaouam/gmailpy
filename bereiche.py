@@ -202,7 +202,7 @@ class BereichStore:
                 default.save()
 
     def _update_elektroniker_text(self) -> None:
-        """Version 3/4 -> 5: the new letter text (the user's, Dec 2026); the old
+        """Version 3/4/5 -> 6: the new letter text (the user's, Dec 2026); the old
         bereich.json is kept as bereich_v<n>.json.  Version 3 also gets the
         Anlagen as a list.  Nothing else of the Bereich is changed."""
         info = self.root / "elektroniker" / "bereich.json"
@@ -210,7 +210,7 @@ class BereichStore:
             data = json.loads(info.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if data.get("version") not in (3, 4):
+        if data.get("version") not in (3, 4, 5):
             return
         backup = info.with_name(f"bereich_v{data.get('version')}.json")
         if not backup.exists():
@@ -821,7 +821,7 @@ ELEKTRO_PARAGRAPHS = [
     "Mit dem ÖSD-Zertifikat B2 habe ich die sprachliche Grundlage geschaffen. Darauf möchte ich in Deutschland mit "
     "einem C1-Kurs an einer Hochschule aufbauen, besonders in der technischen Fachsprache. Ich lerne gern dazu und "
     "möchte neben der Ausbildung auch an Kursen und Weiterbildungen teilnehmen, zum Beispiel bei der IHK oder der "
-    "Innung. Mein Ziel ist, dass sich mein Team bald auf mich verlassen kann.",
+    "Innung. Ich möchte, dass sich mein Team bald auf mich verlassen kann.",
     "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
     "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
 ]
@@ -829,7 +829,7 @@ ELEKTRO_PARAGRAPHS = [
 # {dass_sie}." - the specialty part stays, joined so that it fits any finder sentence.
 ELEKTRO_SATZ_FOLLOW = "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
-ELEKTRO_VERSION = 5          # 4: "wohne in Algerien", Anlagen as a list; 5: new text (Dec 2026) + {firma_im_satz}
+ELEKTRO_VERSION = 6          # 4: "wohne in Algerien", Anlagen as a list; 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"
 
 
 def elektroniker_job(folder: str = "") -> "Bereich":
