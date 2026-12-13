@@ -66,6 +66,12 @@ on Windows they run directly). Expected: all tests pass.
      (Universität Guelma, Status H+)" only in Elektroniker Job (before the
      Abitur) and Pflege, NOT in the Elektroniker Ausbildung (`anlagen_rev` 2
      removes them there). CVs/base PDFs are the user's own files, never in git.
+   - 1.21: Elektroniker Job = direct employment. job_mode Bereich: the user's
+     job letter (JOB_PARAGRAPHS, job_version 1), {stelle} (firmensatz.stelle_of),
+     {konkreter_aspekt} (firmensatz.aspekt_ok, finder column; clause dropped
+     when missing), JOB_BODY, Anlagen inline. Job runs skip Ausbildung-applied
+     companies as LEAD ("Job-Lead (später)") - until the user says to apply
+     there as a job; earlier "Bewerbung als" mails count as already applied.
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the
    Jobsuche der Bundesagentur für Arbeit (Elektroniker Ausbildung, Elektroniker

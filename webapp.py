@@ -36,7 +36,7 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+from pflege_csv import (aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
                         select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
@@ -531,14 +531,21 @@ class Controller:
                                         one_per_org=self.one_per_org)
         prios = set(self.priorities())
         rows = [{"email": c.email, "name": c.name, "ort": c.ort or c.city, "detected": c.fach,
-                 "fach": saved.get(c.email, c.fach), "ad": c.reason, "satz": self._satz(c)}
+                 "fach": saved.get(c.email, c.fach), "ad": c.reason, "satz": self._satz(c, b.job_mode)}
                 for c in companies if c.priority in prios]
+        found = (lambda c: c.konkreter_aspekt) if b.job_mode else (lambda c: c.satz_status or c.firmensatz)
         return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH),
-                "sentences": any(c.satz_status or c.firmensatz for c in companies if c.priority in prios)}
+                "sentences": any(found(c) for c in companies if c.priority in prios)}
 
     @staticmethod
-    def _satz(c) -> dict[str, str]:
-        """The finder's company sentence of one company, for checking it against its source."""
+    def _satz(c, job: bool = False) -> dict[str, str]:
+        """The finder's company sentence of one company, for checking it against its source
+        (jobs: the konkreter_aspekt of "..., sondern auch ___.")."""
+        if job:
+            why = aspekt_note(c)
+            return {"used": "nein" if why else "ja", "text": c.konkreter_aspekt, "kurz": "",
+                    "quelle": c.aspekt_quelle_url, "sicherheit": c.aspekt_sicherheit, "fakt": "", "why": why,
+                    "im_satz": ""}
         used, satz, kurz, quelle, sicherheit, fakt, why = satz_review(c)
         return {"used": used, "text": satz, "kurz": kurz, "quelle": quelle, "sicherheit": sicherheit,
                 "fakt": fakt, "why": why, "im_satz": c.firma_im_satz}
@@ -626,6 +633,7 @@ class Controller:
                            for k, v in status.items() if k != "lebenslauf"],
                 "fields": {"name": b.name, "titel": b.titel, "subject": b.subject, "mail_subject": b.mail_subject,
                            "file_word": b.file_word},
+                "job": bool(b.job_mode),
                 "letter": "\n\n".join(b.paragraphs), "anlagen": "\n".join(b.anlagen),
                 "letter_position": b.letter_position, "folder": str(b.path),
                 "elektro": b.specialty_mode == "elektro"}

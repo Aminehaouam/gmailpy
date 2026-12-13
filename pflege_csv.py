@@ -211,6 +211,10 @@ class Company:
     ad_email: str = ""          # address of the job ad
     satz_used: str = ""         # what the letter used: "lang" / "kurz" / "" (neutral)
     satz_note: str = ""         # why the sentence was not used (review)
+    ad_title: str = ""          # title of the job ad ({stelle} of job letters)
+    konkreter_aspekt: str = ""  # job letters: "..., sondern auch ___." (firmensatz.aspekt_ok)
+    aspekt_sicherheit: str = ""
+    aspekt_quelle_url: str = ""
 
     @property
     def own_addresses(self) -> list[str]:
@@ -294,7 +298,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                      row_reasons: dict[int, str] | None = None, core_types: str | None = None,
                      exclude: str | None = None, exclude_ad_title: bool = False,
                      one_per_org: bool = False,
-                     prefer_apply_address: bool = False) -> tuple[list[Company], dict[str, list[str]]]:
+                     prefer_apply_address: bool = False,
+                     job_mode: bool = False) -> tuple[list[Company], dict[str, list[str]]]:
     """All companies to write to (priority A-D, best first) and the left-out
     ones by reason (row_reasons: original row position -> reason).
     core_types / exclude: the Bereich's rules (default: Pflege).
@@ -326,7 +331,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         emails = _emails_of(row)
         status = row.get("satz_status", "")
         if is_skip(status, "schon beworben"):
-            skip(ALREADY_APPLIED, row)
+            skip(AUSBILDUNG_LEAD if job_mode else ALREADY_APPLIED, row)
             continue
         if not name or not emails or is_skip(status, "keine e-mail"):
             skip("ohne E-Mail", row)
@@ -348,7 +353,7 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                 (not main or _GENERIC.match(chosen.split("@", 1)[0]) or _rank_address(chosen) >= 100):
             chosen = found                  # the finder's application address instead of info@
         if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
-            skip("schon beworben", row)
+            skip(AUSBILDUNG_LEAD if job_mode else "schon beworben", row)     # the sent list: Ausbildung only
             continue
         said = " ".join(row.get(k, "") for k in ("evidence", "evidence_text", "notes", "my_notes", "status"))
         if NO_TRAINING.search(said):
@@ -377,7 +382,9 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             firma_im_satz=valid_firma_im_satz(row.get("firma_im_satz", ""), town),
             **{key: (row.get(key) or "").strip() for key in ("firmensatz", "firmensatz_kurz", "satz_status",
                                                               "sicherheit", "bildet_aus", "quelle_url",
-                                                              "fakt_original")},
+                                                              "fakt_original", "konkreter_aspekt",
+                                                              "aspekt_sicherheit", "aspekt_quelle_url")},
+            ad_title=(row.get("ad_title") or "").strip(),
             email_bewerbung=(row.get("email_bewerbung") or "").strip().lower() if
             (row.get("email_bewerbung") or "").strip().lower() in emails else "",
             ad_email=(row.get("ad_email") or "").strip().lower() if
@@ -410,7 +417,8 @@ def bereich_rules(bereich: Any) -> dict[str, Any]:
     return {"core_types": bereich.core_types, "exclude": bereich.exclude,
             "exclude_ad_title": bereich.exclude_ad_title,
             # bewerbung@ instead of info@ - not for Pflege and Gastronomie (kept as they are)
-            "prefer_apply_address": getattr(bereich, "key", "") not in ("pflege", "gastronomie")}
+            "prefer_apply_address": getattr(bereich, "key", "") not in ("pflege", "gastronomie"),
+            "job_mode": bool(getattr(bereich, "job_mode", False))}
 
 
 @dataclass
@@ -429,6 +437,10 @@ class Curation:
 
 
 GMAIL_SENT = "schon beworben (laut Gmail 'Gesendet')"
+# Job runs: companies applied to for an AUSBILDUNG are good leads, but not now -
+# skipped until the user says to apply there for a job (direct employment).
+AUSBILDUNG_LEAD = "Job-Lead: schon für eine Ausbildung beworben - später als Job"
+JOB_SUBJECT_START = "Bewerbung als"            # job applications (direct employment)
 
 
 def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Callable[[str], bool] | None = None,
@@ -452,7 +464,9 @@ def curate(rows: list[dict[str, str]], sent: Iterable[str] = (), sent_check: Cal
                 progress(n, len(companies))
             targets = [domain_key(company.email)]       # one application per organisation
             if any(sent_check(t) for t in targets):
-                row_reasons[company.row_index] = GMAIL_SENT
+                job = bool(getattr(bereich, "job_mode", False))
+                row_reasons[company.row_index] = (GMAIL_SENT if not job or any(
+                    sent_check(t, subject=JOB_SUBJECT_START) for t in targets) else AUSBILDUNG_LEAD)
             else:
                 kept.append(company)
         else:
@@ -575,8 +589,9 @@ def safe_name(name: str) -> str:
     return cleaned[:90] or "Firma"
 
 
-def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE) -> Path:
-    base = folder / f"Amine_Haouam_Ausbildung_{file_word}_{safe_name(company.name)}.pdf"
+def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE, kind: str = "Ausbildung") -> Path:
+    """Amine_Haouam_Ausbildung_<Beruf>_<Firma>.pdf (jobs: kind "Bewerbung")."""
+    base = folder / f"Amine_Haouam_{kind}_{file_word}_{safe_name(company.name)}.pdf"
     path, n = base, 2
     while path.exists():
         path = base.with_name(f"{base.stem}_{n}.pdf")
@@ -591,6 +606,18 @@ def mail_body(company: Company) -> str:
     return fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
                        "startdatum": start_text(company.beginn, company.ad_start),
                        "firmensatz_kurz": " ".join(company.firmensatz_kurz.split()) if kurz_ok(company) else ""})
+
+
+def aspekt_note(company: Company) -> str:
+    """Why the finder's konkreter_aspekt is not used ("" = it is used)."""
+    from firmensatz import SKIP, aspekt_ok, aspekt_problem, norm_status
+    if aspekt_ok(company):
+        return ""
+    if norm_status(company.satz_status).startswith(SKIP):
+        return "JobFinder: " + norm_status(company.satz_status)[len(SKIP):].strip()
+    if (company.aspekt_sicherheit or "").strip().lower() == "niedrig":
+        return "unsicher (niedrig)"
+    return aspekt_problem(" ".join(company.konkreter_aspekt.split()).rstrip(" .;,")) or "leer"
 
 
 def satz_review(company: Company) -> list[str]:
@@ -626,8 +653,8 @@ from bereiche import fach_of  # noqa: E402
 from bulk_runner import (DRY, NO_DRAFT, NOT_READY, PENDING, PROBLEM, SENT, STATE_TEXT,  # noqa: E402
                          BulkItem, StepResult)
 
-ALREADY, INVALID = "already", "invalid"
-STATE_TEXT.update({ALREADY: "schon beworben", INVALID: "ungültig"})
+ALREADY, INVALID, LEAD = "already", "invalid", "lead"
+STATE_TEXT.update({ALREADY: "schon beworben", INVALID: "ungültig", LEAD: "Job-Lead (später)"})
 
 
 @dataclass
@@ -693,7 +720,7 @@ class CsvRunner:
         self._drafts_by_address = {}
         for info in infos:
             for _kind, _name, address in info.recipients:
-                if info.subject.startswith("Bewerbung um"):
+                if info.subject.startswith(("Bewerbung um", "Bewerbung als")):
                     self._drafts_by_address[address.lower()] = info
         return len(infos)
 
@@ -769,7 +796,7 @@ class CsvRunner:
         from file_scanner import PdfFile, sha256_of_file
         from gmail_client import GmailApiError, GmailAuthError, GmailError, GmailNetworkError
         company = item.data
-        from bereiche import BODY, LetterTooLong as TooLong, build_application, fill, letter_values
+        from bereiche import LetterTooLong as TooLong, body_template, build_application, fill, letter_values
         assert company is not None and self.out_dir is not None
         # Bounced addresses ("Address not found"): never again; the next own address instead.
         bounced = self.db.bounced() if hasattr(self.db, "bounced") else set()
@@ -781,13 +808,20 @@ class CsvRunner:
             company.email = other
             item.recipient = other
         # Never twice: this app's history, then Gmail "Sent" (whole organisation).
+        # Job runs: an earlier Ausbildung application is a lead for later, not "already applied".
+        job = bool(getattr(self.bereich, "job_mode", False))
+        lead = f"{AUSBILDUNG_LEAD} - "
         for address in company.own_addresses:
             if address not in bounced and self.db.sent_to_address(address):
+                if job and not self.db.sent_to_address(address, JOB_SUBJECT_START):
+                    return self._skip(item, LEAD, lead + f"laut Verlauf dieser App ({address})")
                 return self._skip(item, ALREADY, f"laut Verlauf dieser App schon gesendet ({address})")
         try:
             for target in ([domain_key(company.email)] if self.one_per_org else company.own_addresses):
-                if self.gmail.sent_to(target, ignore=sorted(a for a in bounced if domain_key(a) == target
-                                                            or a == target)):
+                ignore = sorted(a for a in bounced if domain_key(a) == target or a == target)
+                if self.gmail.sent_to(target, ignore=ignore):
+                    if job and not self.gmail.sent_to(target, ignore=ignore, subject=JOB_SUBJECT_START):
+                        return self._skip(item, LEAD, lead + f"in Gmail 'Gesendet' an {target}")
                     return self._skip(item, ALREADY, f"in Gmail 'Gesendet' gibt es schon eine Mail an {target}")
         except GmailAuthError as exc:
             return StepResult(item, retry_same=True, stop_reason=f"Gmail-Anmeldung: {exc}", auth_problem=True)
@@ -797,7 +831,8 @@ class CsvRunner:
             return self._stop_or_skip(item, exc)
         problem = self._prepare(company)
         if problem:
-            return self._skip(item, ALREADY if problem.startswith("schon beworben") else INVALID, problem)
+            return self._skip(item, LEAD if problem.startswith("Job-Lead") else
+                              ALREADY if problem.startswith("schon beworben") else INVALID, problem)
         item.company = company.name
         # Anschreiben + PDF
         try:
@@ -807,18 +842,23 @@ class CsvRunner:
         problem = check_pdf(data, expected_pages=self._expected_pages())
         if problem:
             return self._skip(item, INVALID, problem)
-        path = pdf_path(self.out_dir, company, self.bereich.file_word)
+        path = (pdf_path(self.out_dir, company, safe_name(self.bereich.titel) or "Elektroniker", kind="Bewerbung")
+                if job else pdf_path(self.out_dir, company, self.bereich.file_word))
         path.write_bytes(data)
         item.path = path
         st = path.stat()
         pdf = PdfFile(path=path, size=st.st_size, mtime=st.st_mtime, sha256=sha256_of_file(path))
         values = letter_values(self.bereich, company)
         subject = fill(self.bereich.mail_subject, values)
-        body = fill(BODY, {**values, "anrede": company.anrede})
+        body = fill(body_template(self.bereich), {**values, "anrede": company.anrede})
         item.draft_subject = subject
         satz = ("Firmensatz verwendet" + (" (kurz)" if company.satz_used == "kurz" else "")) if company.satz_used \
             else (f"ohne Firmensatz: {company.satz_note}" if company.satz_status else "")
-        if company.satz_used or company.satz_status:
+        if getattr(self.bereich, "job_mode", False):
+            satz = ("konkreter Aspekt verwendet" if values.get("konkreter_aspekt")
+                    else "ohne konkreten Aspekt" + (f" ({aspekt_note(company)})" if company.konkreter_aspekt else ""))
+            company.note = "; ".join(x for x in (company.note, satz) if x)
+        elif company.satz_used or company.satz_status:
             company.note = "; ".join(x for x in (company.note, satz) if x)
         if dry_run:
             item.state, item.detail = DRY, (f"PDF erstellt ({path.name}); würde an {company.email} gesendet - "
@@ -895,6 +935,9 @@ class CsvRunner:
             mine = name_key(company.name)
             distinctive = re.search(rf"(?<!\w){LEGAL}(?!\w)", company.name) or len(mine.split()) >= 3
             if mine and distinctive and mine in {name_key(n) for n in self.db.sent_company_names()}:
+                if getattr(self.bereich, "job_mode", False) and mine not in {
+                        name_key(n) for n in self.db.sent_company_names(JOB_SUBJECT_START)}:
+                    return f"{AUSBILDUNG_LEAD} - gleicher Firmenname '{company.name}' im Verlauf"
                 return f"schon beworben (gleicher Firmenname '{company.name}' im Verlauf)"
         company.note = "; ".join(([company.note] if company.note else []) + notes)
         return ""

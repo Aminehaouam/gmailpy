@@ -321,7 +321,9 @@ def test_self_made_second_elektroniker_is_renamed(tmp_path):
     (own / "basis.pdf").write_bytes(b"%PDF-1.4")
     store = BereichStore(tmp_path)
     job = store.get("elektroniker_job")
-    assert job.name == "Elektroniker Job" and job.paragraphs == ["Mein Text"]
+    from bereiche import JOB_PARAGRAPHS
+    assert job.name == "Elektroniker Job" and job.paragraphs == JOB_PARAGRAPHS      # the user's job letter (1.21)
+    assert "Mein Text" in (job.path / "bereich_job_v0.json").read_text(encoding="utf-8")   # old text kept
     assert (job.path / "basis.pdf").exists() and not own.exists()
     assert sum(1 for b in store.all() if "Elektroniker" in b.name) == 2
 

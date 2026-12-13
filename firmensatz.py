@@ -9,6 +9,13 @@ The finder writes these columns into its CSV export (or into a side file
     bildet_aus (ja/nein/unklar), berufe_ausbildung, firmensatz, firmensatz_kurz,
     fakt_original, quelle_url, sicherheit (hoch/mittel/niedrig), satz_status
 
+For job lists (Elektroniker Job, direct employment) the finder also writes
+
+    konkreter_aspekt, aspekt_quelle_url, aspekt_sicherheit
+
+konkreter_aspekt completes "... da Sie nicht nur hochwertige Technik anbieten,
+sondern auch ___." (see aspekt_ok); the Ausbildung firmensatz is not used there.
+
 A sentence is used ONLY when satz_status is "ok", the sentence passes the
 checks below and sicherheit is "hoch" or "mittel".  In every other case the
 letter and the e-mail are the neutral ones of today.  Lists without these
@@ -25,7 +32,8 @@ from typing import Any
 
 SATZ_COLUMNS = ("firma_offiziell", "firma_im_satz", "ansprechpartner", "email_bewerbung", "ad_email",
                 "bildet_aus", "berufe_ausbildung", "firmensatz", "firmensatz_kurz", "fakt_original",
-                "quelle_url", "sicherheit", "satz_status")
+                "quelle_url", "sicherheit", "satz_status", "konkreter_aspekt", "aspekt_quelle_url",
+                "aspekt_sicherheit")
 MAX_WORDS, MAX_WORDS_KURZ = 35, 18
 SKIP = "überspringen:"
 ALREADY_APPLIED = "schon beworben (JobFinder)"
@@ -56,6 +64,59 @@ def sentence_problem(text: str, max_words: int) -> str:
     if len(text.split()) > max_words:
         return f"mehr als {max_words} Wörter"
     return ""
+
+
+MAX_WORDS_ASPEKT = 22
+_ASPEKT_START = re.compile(r"^(sondern|auch|da|weil|dass|und|nicht nur)\b", re.I)
+
+
+def aspekt_problem(text: str) -> str:
+    """Why *text* cannot complete "..., sondern auch ___." ("" = fine)."""
+    text = (text or "").strip()
+    if not text:
+        return "leer"
+    if re.search(r"[{}@_<>]|https?:", text):
+        return "enthält { } @ _ oder einen Link"
+    if re.search(r"[.!?]\s+\S", text):
+        return "mehr als ein Satz"
+    if _ASPEKT_START.match(text):
+        return "beginnt mit sondern/auch/da/weil/dass/und"
+    words = len(text.split())
+    if words < 3 or words > MAX_WORDS_ASPEKT:
+        return f"{words} Wörter (3-{MAX_WORDS_ASPEKT})"
+    return ""
+
+
+def aspekt_ok(company: Any) -> str:
+    """The finder's konkreter_aspekt, ready for the letter ("" = leave the
+    clause out): no skip status, not "niedrig", passes aspekt_problem."""
+    if norm_status(getattr(company, "satz_status", "")).startswith(SKIP):
+        return ""
+    if (getattr(company, "aspekt_sicherheit", "") or "").strip().lower() == "niedrig":
+        return ""
+    text = " ".join((getattr(company, "konkreter_aspekt", "") or "").split()).rstrip(" .;,")
+    return "" if aspekt_problem(text) else text
+
+
+_NOT_A_JOB = re.compile(r"ausbildung|azubi|auszubildend|praktik|werkstudent|studium|duales|trainee", re.I)
+_GENDER = re.compile(r"\s*[(\[]\s*[mwdfix]\s*(?:[/|,]\s*[mwdfix]\s*)+[)\]]", re.I)
+JOB_DEFAULT = "Elektroniker (m/w/d)"
+
+
+def stelle_of(title: str) -> str:
+    """{stelle}: the job title of the ad, tidied ("Elektroniker (m/w/d) für
+    Gebäudetechnik"), with (m/w/d); the default for no title, an
+    Ausbildung/Praktikum ad or a title that is too long."""
+    title = " ".join((title or "").split())
+    title = re.split(r"\s+[|–—]\s+|\s+-\s+(?=(?:in\s+)?(?:Voll|Teil|unbefristet|befristet|ab sofort))",
+                     title)[0]
+    title = re.sub(r"[,(\s]+(?:in\s+)?(?:Vollzeit|Teilzeit|unbefristet|befristet|ab sofort)\)?\s*$", "", title,
+                   flags=re.I).strip(" ,-")
+    if not title or title.lower() == "stellenanzeige" or _NOT_A_JOB.search(title) or len(title) > 70:
+        return JOB_DEFAULT
+    if _GENDER.search(title):
+        return _GENDER.sub(" (m/w/d)", title, count=1).strip()
+    return f"{title} (m/w/d)"
 
 
 def decide(company: Any) -> tuple[bool, str]:

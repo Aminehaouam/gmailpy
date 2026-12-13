@@ -712,7 +712,7 @@ async function loadBereich(key) {
       <label for="fWord">Word in the PDF name</label><input id="fWord" value="${esc(d.fields.file_word)}">
       <label for="fPos">Anschreiben on page</label><input id="fPos" type="number" min="1" value="${d.letter_position}" style="width:90px">
     </div>
-    <div class="field-title"><span>Anschreiben (after the salutation; empty line = new paragraph)</span><span>${d.elektro ? "{dass_sie} {moeglichkeit} {tun} {warum} {titel} are filled per specialty" : "{firma} {ort} {titel} are filled in"}</span></div>
+    <div class="field-title"><span>Anschreiben (after the salutation; empty line = new paragraph)</span><span>${d.elektro ? "{dass_sie} {moeglichkeit} {tun} {warum} {titel} are filled per specialty" : d.job ? "{stelle} = job title of the ad · {konkreter_aspekt} from the Job Finder (missing: its clause is left out)" : "{firma} {ort} {titel} are filled in"}</span></div>
     <textarea class="letter" id="fLetter">${esc(d.letter)}</textarea>
     <div class="field-title"><span>Anlagen (one per line)</span></div>
     <textarea class="anl" id="fAnl">${esc(d.anlagen)}</textarea>

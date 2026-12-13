@@ -554,6 +554,25 @@ für Betriebstechnik bei der Elektro Muster GmbH.") and the company sentence is
 its own paragraph after the opening one; without it the letter goes straight
 on with "Meine Begeisterung …".
 
+**Elektroniker Job – direct employment (1.21).** The job Bereich uses the
+user's job letter (subject "Bewerbung als {stelle}"); on the first start the
+stored letter is replaced (old copy: `bereich_job_v0.json`). `{stelle}` is
+the job title of the ad, tidied and with (m/w/d) ("Elektroniker (m/w/d)" when
+there is none or it is an Ausbildung ad). `{konkreter_aspekt}` comes from the
+Job Finder column `konkreter_aspekt` (plus `aspekt_quelle_url`,
+`aspekt_sicherheit`) and completes "… da Sie nicht nur hochwertige Technik
+anbieten, sondern auch ___."; without a usable one (empty, unsure, 3–22 words
+rule, skip status) that clause is left out. The Ausbildung firmensatz is never
+used for jobs. E-mail: "anbei sende ich Ihnen meine Bewerbung als {stelle}. Ich
+bin ab sofort verfügbar."; PDF name `Amine_Haouam_Bewerbung_Elektroniker_<Firma>.pdf`;
+Anlagen in one line so the letter fits on one page.
+
+**Job leads.** In a job run, companies already applied to for an
+**Ausbildung** (sent list, history of the app, Gmail "Sent", Job Finder
+"schon beworben") are skipped as *Job-Lead (später)* with the reason – good
+leads for later, not "already applied". A company that already got a job
+application ("Bewerbung als …") is "schon beworben" as usual.
+
 **Bachelor and anabin (1.20).** "Bachelorzeugnis" and "anabin-Auszug
 (Universität Guelma, Status H+)" are in the Anlagen of **Elektroniker Job**
 (before the Abitur) and **Pflege** – not of the Elektroniker Ausbildung

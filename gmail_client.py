@@ -977,11 +977,14 @@ class GmailClient:
         log.info("Created draft %s", draft_id)
         return draft_id
 
-    def sent_to(self, address_or_domain: str, ignore: Iterable[str] = ()) -> bool:
+    def sent_to(self, address_or_domain: str, ignore: Iterable[str] = (), subject: str = "") -> bool:
         """True if the Sent folder has an e-mail to this address (or to any
         address of this domain).  Search only - nothing is read.
-        ignore: addresses that bounced (that e-mail never arrived)."""
+        ignore: addresses that bounced (that e-mail never arrived).
+        subject: only e-mails with these words in the subject ("Bewerbung als")."""
         query = f"in:sent to:{address_or_domain}" + "".join(f" -to:{a}" for a in ignore)
+        if subject:
+            query += f' subject:"{subject}"'
         response = self._execute(
             self._service.users().messages().list(userId="me", q=query, maxResults=1), "search sent mail")
         return bool((response or {}).get("messages"))

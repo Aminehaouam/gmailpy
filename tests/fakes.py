@@ -55,6 +55,7 @@ class FakeGmailBackend:
         self.sent: list[dict[str, Any]] = []  # drafts that were sent
         self.created: list[str] = []          # drafts created ("Run from CSV")
         self.earlier_sent: list[str] = []     # addresses in "Sent" from before
+        self.earlier_sent_subjects: dict[str, str] = {}   # address -> subject of that earlier e-mail
         self.bounce_messages: list[dict[str, Any]] = []   # "Address not found" replies (messages.get format)
         self._ids = itertools.count(1)
 
@@ -78,11 +79,15 @@ class FakeGmailBackend:
         self.drafts[draft_id]["raw"] = raw
         self.drafts[draft_id]["message_id"] = f"m-{n:04d}"
 
-    def sent_addresses(self) -> list[str]:
-        found = [a.lower() for a in self.earlier_sent]
+    def sent_addresses(self, subject: str = "") -> list[str]:
+        """Addresses in "Sent" (subject: only e-mails with these words in the
+        subject; earlier_sent_subjects gives the subject of an earlier one)."""
+        found = [a.lower() for a in self.earlier_sent
+                 if subject.lower() in self.earlier_sent_subjects.get(a.lower(), "").lower()]
         for item in self.sent:
             msg = email.message_from_bytes(item["raw"], policy=email.policy.default)
-            found += [a.lower() for _n, a in email.utils.getaddresses([str(msg.get("To", ""))])]
+            if subject.lower() in str(msg.get("Subject", "")).lower():
+                found += [a.lower() for _n, a in email.utils.getaddresses([str(msg.get("To", ""))])]
         return found
 
     def raw_of(self, draft_id: str) -> bytes:
@@ -274,7 +279,8 @@ class _Messages(_Forbidden):
                     if self.backend.bounce_messages else {}
             target = q.split(" to:", 1)[1].split()[0].strip().lower() if " to:" in q else ""
             ignore = {part[4:].lower() for part in q.split() if part.startswith("-to:")}
-            hits = [a for a in self.backend.sent_addresses() if target and a not in ignore
+            subject = q.split(' subject:"', 1)[1].split('"', 1)[0] if ' subject:"' in q else ""
+            hits = [a for a in self.backend.sent_addresses(subject) if target and a not in ignore
                     and (a == target or a.endswith("@" + target))]
             return {"messages": [{"id": f"s{i}"} for i, _ in enumerate(hits)][:maxResults]} if hits else {}
 

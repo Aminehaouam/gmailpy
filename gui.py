@@ -2392,8 +2392,8 @@ class App(tk.Tk):
         companies, _ = select_companies(read_csv(csv_path), self.bereiche.sent_list(), **bereich_rules(bereich),
                                         one_per_org=True)
         companies = [c for c in companies if c.priority in set(priorities)]
-        if not any(c.satz_status or c.firmensatz for c in companies):
-            return True
+        if getattr(bereich, "job_mode", False) or not any(c.satz_status or c.firmensatz for c in companies):
+            return True                     # jobs: no Ausbildung sentences (the web window shows the aspect)
         return bool(self.ask_sentences(companies))
 
     @_modal

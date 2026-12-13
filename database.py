@@ -302,12 +302,14 @@ class Database:
             )
         log.info("History record #%s: send %s%s", record_id, send_status, f" ({note})" if note else "")
 
-    def sent_company_names(self) -> list[str]:
-        """Names of the companies this app sent (or may have sent) to."""
+    def sent_company_names(self, subject_prefix: str = "") -> list[str]:
+        """Names of the companies this app sent (or may have sent) to
+        (subject_prefix: only e-mails whose subject starts like this)."""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT DISTINCT company_name FROM processing_history WHERE send_status IN (?, ?) "
-                "AND company_name IS NOT NULL", (SEND_SENT, SEND_UNKNOWN)).fetchall()
+                "AND company_name IS NOT NULL AND coalesce(draft_subject, '') LIKE ?",
+                (SEND_SENT, SEND_UNKNOWN, subject_prefix.replace("%", "") + "%")).fetchall()
         return [r["company_name"] for r in rows]
 
     # -- bounces ("Address not found") ---------------------------------------------
@@ -328,12 +330,14 @@ class Database:
         with self._connect() as conn:
             return {r["address"] for r in conn.execute("SELECT address FROM bounced_addresses").fetchall()}
 
-    def sent_to_address(self, address: str) -> bool:
-        """True if this app sent (or may have sent) an e-mail to *address*."""
+    def sent_to_address(self, address: str, subject_prefix: str = "") -> bool:
+        """True if this app sent (or may have sent) an e-mail to *address*
+        (subject_prefix: only e-mails whose subject starts like this)."""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM processing_history WHERE lower(draft_recipients) LIKE ? AND send_status IN (?, ?) LIMIT 1",
-                (f"%{address.lower()}%", SEND_SENT, SEND_UNKNOWN),
+                "SELECT 1 FROM processing_history WHERE lower(draft_recipients) LIKE ? AND send_status IN (?, ?) "
+                "AND coalesce(draft_subject, '') LIKE ? LIMIT 1",
+                (f"%{address.lower()}%", SEND_SENT, SEND_UNKNOWN, subject_prefix.replace("%", "") + "%"),
             ).fetchone()
         return row is not None
 

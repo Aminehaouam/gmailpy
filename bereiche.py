@@ -45,6 +45,17 @@ SENDER = ["Amine Haouam", "Cité El Zouhour 1", "12017 Tébessa", "Algerien"]
 BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsplatz als {beruf} ab {startdatum}. {firmensatz_kurz}\n\n"
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
+# Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
+JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Ich bin ab sofort verfügbar.\n\n"
+            "Über eine Rückmeldung freue ich mich.\n\n"
+            "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
+
+
+def body_template(bereich: Any) -> str:
+    """The e-mail text of a Bereich (BODY, or JOB_BODY for jobs)."""
+    return JOB_BODY if getattr(bereich, "job_mode", False) else BODY
+
+
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
           "November", "Dezember"]
 
@@ -111,6 +122,8 @@ class Bereich:
     exclude_ad_title: bool = False             # exclude rule also looks at the job ad title
     version: int = 1
     anlagen_inline: bool = False               # Anlagen in one line (Elektroniker) instead of a list
+    job_mode: bool = False                     # direct employment: {stelle}, {konkreter_aspekt}, job e-mail
+    job_version: int = 0                       # 1 = the user's job letter (Dec 2026)
     anlagen_rev: int = 0                       # 2 = Bachelor/anabin only for Job + Pflege (1.20.1)
     folder: str = ""                           # set when loaded
 
@@ -245,6 +258,7 @@ class BereichStore:
         self._adopt_second_elektroniker()
         self._update_elektroniker_text()
         self._add_bachelor_anlagen()
+        self._update_job_text()
         for default in default_bereiche():
             target = self.root / default.key / "bereich.json"
             if not target.exists():
@@ -271,6 +285,25 @@ class BereichStore:
         data["version"] = ELEKTRO_VERSION
         info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("Elektroniker letter updated to version %s", ELEKTRO_VERSION)
+
+    def _update_job_text(self) -> None:
+        """Once: the user's job letter (Dec 2026) for Elektroniker Job, with
+        subject "Bewerbung als {stelle}".  The old bereich.json is kept as
+        bereich_job_v0.json; base PDF, signature and Anlagen stay."""
+        info = self.root / "elektroniker_job" / "bereich.json"
+        try:
+            data = json.loads(info.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if data.get("job_version", 0) >= JOB_VERSION:
+            return
+        backup = info.with_name(f"bereich_job_v{data.get('job_version', 0)}.json")
+        if not backup.exists():
+            shutil.copyfile(info, backup)
+        data.update(paragraphs=list(JOB_PARAGRAPHS), subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT, job_mode=True,
+                    job_version=JOB_VERSION, specialty_mode="", **JOB_LAYOUT)
+        info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        log.info("Elektroniker Job: new letter (version %s)", JOB_VERSION)
 
     def _add_bachelor_anlagen(self) -> None:
         """Once: Bachelorzeugnis + anabin printout in the Anlagen of Elektroniker
@@ -642,6 +675,18 @@ def fill(template: str, values: dict[str, str]) -> str:
 OPTIONAL = ("firmensatz_kurz", "firmensatz", "firma_im_satz")
 
 
+def drop_aspekt(paragraph: str) -> str:
+    """No {konkreter_aspekt} from the finder: the clause with it goes
+    ("..., da Sie nicht nur hochwertige Technik anbieten, sondern auch {x}."
+    -> "... einsetzen.")."""
+    if "{konkreter_aspekt}" not in paragraph:
+        return paragraph
+    cut = re.sub(r",\s*(?:da|weil)\s[^.!?]*\{konkreter_aspekt\}", "", paragraph)
+    if "{konkreter_aspekt}" in cut:                     # other wording: from the last comma before it
+        cut = re.sub(r",[^,.!?]*\{konkreter_aspekt\}", "", cut)
+    return cut.replace("{konkreter_aspekt}", "")
+
+
 def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], satz: str = "") -> list[str]:
     """The filled paragraphs of the Anschreiben.  firma_im_satz (if valid)
     replaces "in Ihrer Einrichtung"; *satz* (the finder's firmensatz) becomes
@@ -649,6 +694,8 @@ def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], sa
     company paragraph of the Elektroniker letter ("Bei Ihnen spricht mich
     besonders an, dass Sie {dass_sie} ...")."""
     paragraphs = list(bereich.paragraphs)
+    if getattr(bereich, "job_mode", False) and not (values.get("konkreter_aspekt") or "").strip():
+        paragraphs = [drop_aspekt(p) for p in paragraphs]
     im_satz = (getattr(company, "firma_im_satz", "") or "").strip()
     if im_satz:
         paragraphs = [p.replace("in Ihrer Einrichtung", im_satz) for p in paragraphs]
@@ -683,6 +730,11 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
         values["fach"] = getattr(company, "fach", "") or ""
         values["titel"] = fill(bereich.titel, values)
     values["beruf"] = values["titel"]
+    if getattr(bereich, "job_mode", False):
+        from firmensatz import aspekt_ok, stelle_of
+        values["stelle"] = stelle_of(getattr(company, "ad_title", ""))
+        values["konkreter_aspekt"] = aspekt_ok(company)
+        values["firmensatz_kurz"] = ""                              # Ausbildung sentences: not in job mails
     return values
 
 
@@ -695,6 +747,8 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     neutral letter does not fit."""
     from firmensatz import decide, kurz_ok
     use, why = decide(company)
+    if getattr(bereich, "job_mode", False):
+        use, why = False, ""                         # jobs: {konkreter_aspekt} instead of the firmensatz
     tries = [("lang", company.firmensatz)] if use else []
     if use and kurz_ok(company):
         tries.append(("kurz", company.firmensatz_kurz))
@@ -910,13 +964,47 @@ ELEKTRO_JOB_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", BACHELOR, ANABIN, "Ab
 ELEKTRO_VERSION = 7          # 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"; 7: one letter for all specialties
 
 
+# The user's job letter (Dec 2026).  Greeting, "Mit freundlichen Grüßen" and the
+# name come from the app; {konkreter_aspekt} from the Job Finder (see
+# firmensatz.aspekt_ok) - without it the clause ", da Sie ... {konkreter_aspekt}" goes.
+JOB_SUBJECT = "Bewerbung als {stelle}"
+JOB_PARAGRAPHS = [
+    "mein Interesse an der deutschen Elektrotechnik begann nicht mit dem Gedanken, in Deutschland zu arbeiten, "
+    "sondern mit der Technik selbst. Während meines Elektrotechnikstudiums bin ich immer wieder mit elektrischen "
+    "Komponenten und Lösungen deutscher Hersteller in Berührung gekommen, die bei uns zu den besten auf dem Markt "
+    "zählten. Deshalb möchte ich mein Wissen nun praktisch in Ihrem Unternehmen einsetzen, da Sie nicht nur "
+    "hochwertige Technik anbieten, sondern auch {konkreter_aspekt}.",
+    "Ich kann Ihr Team von Anfang an bei Elektroinstallationen unterstützen, beispielsweise bei der Montage und dem "
+    "Anschluss elektrischer Komponenten. Ich bin zeitlich flexibel, bereit, an wechselnden Einsatzorten zu arbeiten "
+    "und bei Bedarf auch Nacht- und Wochenendschichten zu übernehmen. Dabei kann ich meine Kollegen bei hohem "
+    "Arbeitsaufkommen entlasten. Meine Arbeit erledige ich sorgfältig und zuverlässig, halte mich an die "
+    "Sicherheitsvorschriften und befolge die Anweisungen meiner Vorgesetzten und Kollegen genau.",
+    "Ich habe einen Bachelorabschluss in Elektrotechnik an der Universität Guelma erworben, die in der "
+    "Anabin-Datenbank mit H+ gelistet ist. Während meines dreijährigen Studiums habe ich Grundkenntnisse in der "
+    "Energieverteilung, Netzschutztechnik und im Bereich industrieller Anlagen erworben. Während mehrerer Praktika "
+    "konnte ich dieses Wissen praktisch anwenden und Erfahrungen in diesen Bereichen sammeln.",
+    "Mir ist bewusst, dass mir noch die jahrelange Berufserfahrung fehlt. Dafür bringe ich viel Motivation und die "
+    "Bereitschaft mit, Neues zu lernen, mich weiterzuentwickeln und mich schnell in neue Aufgaben einzuarbeiten.",
+    "Ich habe das ÖSD-Zertifikat B2 und arbeite kontinuierlich daran, meine Deutschkenntnisse bis zum Niveau C1 zu "
+    "verbessern. Zurzeit beschäftige ich mich intensiv mit den Fachbegriffen der Elektrotechnik, um mich im "
+    "Arbeitsalltag besser verständigen und schnell in Ihr Team integrieren zu können. Ich bin ab sofort verfügbar "
+    "und bereit, Ihr Team zu unterstützen.",
+    "Um die notwendigen Schritte für meine Arbeitsaufnahme und meinen Umzug nach Deutschland kümmere ich mich selbst.",
+    "Ich freue mich auf die Möglichkeit eines Online-Vorstellungsgesprächs.",
+]
+JOB_VERSION = 1
+# the long job letter needs the room: Anlagen in one line, the letter a little higher
+JOB_LAYOUT = {"anlagen_inline": True, "shift": 36.0, "gap": 8.0}
+
+
 def elektroniker_job(folder: str = "") -> "Bereich":
-    """Second Elektroniker Bereich: applications for jobs (lists of the
-    finder's "Elektroniker Job" search).  Own base PDF, signature and letter;
-    the specialty letter of the Ausbildung is not used here."""
+    """Second Elektroniker Bereich: applications for jobs - direct employment
+    (lists of the finder's "Elektroniker Job" search).  Own base PDF,
+    signature and letter (the user's job letter); no Ausbildung wording."""
     return Bereich("elektroniker_job", "Elektroniker Job", "Elektroniker_Job", "Elektroniker",
-                   subject="Bewerbung als {titel} (m/w/d)", mail_subject="Bewerbung als {titel} (m/w/d)",
-                   paragraphs=[], anlagen=list(ELEKTRO_JOB_ANLAGEN),
+                   subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT, job_mode=True, job_version=JOB_VERSION,
+                   **JOB_LAYOUT,
+                   paragraphs=list(JOB_PARAGRAPHS), anlagen=list(ELEKTRO_JOB_ANLAGEN),
                    core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
                               r"stadtwerke|netz|industrie",
                    exclude=r"informationselektronik", exclude_ad_title=True, folder=folder)
