@@ -57,6 +57,8 @@ on Windows they run directly). Expected: all tests pass.
      bereich_v4.json); {firma_im_satz} at the end of P1 (optional placeholder);
      firmensatz + "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
      replaces the dass_sie paragraph.
+   - 1.19: one Elektroniker letter for all specialties (dass_sie paragraph
+     removed, version 7); only {titel} differs; finder sentence = own paragraph.
      The Anschreiben paragraph texts were NOT changed – the user will rewrite
      them later.
 

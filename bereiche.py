@@ -202,7 +202,7 @@ class BereichStore:
                 default.save()
 
     def _update_elektroniker_text(self) -> None:
-        """Version 3/4/5 -> 6: the new letter text (the user's, Dec 2026); the old
+        """Version 3-6 -> 7: the new letter text (the user's, Dec 2026); the old
         bereich.json is kept as bereich_v<n>.json.  Version 3 also gets the
         Anlagen as a list.  Nothing else of the Bereich is changed."""
         info = self.root / "elektroniker" / "bereich.json"
@@ -210,7 +210,7 @@ class BereichStore:
             data = json.loads(info.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if data.get("version") not in (3, 4, 5):
+        if data.get("version") not in (3, 4, 5, 6):
             return
         backup = info.with_name(f"bereich_v{data.get('version')}.json")
         if not backup.exists():
@@ -806,8 +806,6 @@ def elektro_values(fach: str) -> dict[str, str]:
 ELEKTRO_PARAGRAPHS = [
     "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Algerien. Hiermit bewerbe ich mich um "
     "einen Ausbildungsplatz zum {titel} {firma_im_satz}.",
-    "Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
-    "Ausbildung {moeglichkeit}.",
     "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich selbst "
     "Schaltungen aufbaute, wollte ich genau verstehen, wie sie funktionieren, und habe gemerkt, dass schon kleine "
     "Details entscheidend sind.",
@@ -825,11 +823,12 @@ ELEKTRO_PARAGRAPHS = [
     "Um Visum, Unterlagen und Wohnung kümmere ich mich selbst. Vielen Dank für die Berücksichtigung meiner "
     "Bewerbung. Ich freue mich auf ein Online-Vorstellungsgespräch.",
 ]
-# With a Job Finder company sentence it replaces the generic "Bei Ihnen spricht mich besonders an, dass Sie
-# {dass_sie}." - the specialty part stays, joined so that it fits any finder sentence.
+# One letter for every specialty (only {titel} changes); the Job Finder's company sentence becomes its own
+# paragraph after the opening one.  Older stored texts with the "dass Sie {dass_sie}" paragraph: the finder
+# sentence replaces that sentence and the specialty part follows like this.
 ELEKTRO_SATZ_FOLLOW = "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
 ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
-ELEKTRO_VERSION = 6          # 4: "wohne in Algerien", Anlagen as a list; 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"
+ELEKTRO_VERSION = 7          # 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"; 7: one letter for all specialties
 
 
 def elektroniker_job(folder: str = "") -> "Bereich":

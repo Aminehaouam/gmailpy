@@ -87,8 +87,6 @@ def approved_letter(titel, group):
     return [
         "mein Name ist Amine Haouam, ich bin 22 Jahre alt und wohne in Algerien. Hiermit bewerbe ich mich "
         f"um einen Ausbildungsplatz zum {titel}.",
-        f"Bei Ihnen spricht mich besonders an, dass Sie {dass_sie}. Dadurch sehe ich die Möglichkeit, während meiner "
-        f"Ausbildung {moeglichkeit}.",
         "Meine Begeisterung für elektrische Systeme begann im Abitur mit der Fachrichtung Elektrotechnik. Als ich "
         "selbst Schaltungen aufbaute, wollte ich genau verstehen, wie sie funktionieren, und habe gemerkt, dass schon "
         "kleine Details entscheidend sind.",
@@ -192,7 +190,7 @@ def test_migration_backs_up_and_replaces_old_documents(tmp_path):
     _new_app(tmp_path)
     store.auto_import([tmp_path])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 6
+    assert elektro.ready and elektro.letter_position == 1 and elektro.version == 7
     assert "alter Text Studium" not in json.dumps(elektro.paragraphs)
     assert (elektro.path / MIGRATION_MARK).exists()
     backups = list(store.root.glob("elektroniker_backup_*"))
@@ -261,8 +259,8 @@ def test_after_the_18_update_only_text_and_settings_are_replaced(tmp_path):
     assert not store.get("elektroniker").ready                  # old text: blocked until updated
     store.auto_import([tmp_path / "no_html_here"])
     elektro = store.get("elektroniker")
-    assert elektro.ready and elektro.version == 6 and not elektro.anlagen_inline
-    assert "{dass_sie}" in " ".join(elektro.paragraphs) and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
+    assert elektro.ready and elektro.version == 7 and not elektro.anlagen_inline
+    assert elektro.paragraphs == ELEKTRO_PARAGRAPHS and "alter 1.8-Text" not in " ".join(elektro.paragraphs)
     assert (folder / "basis.pdf").read_bytes() == before
     assert len(list(store.root.glob("elektroniker_backup_*"))) == 1
 
@@ -337,7 +335,7 @@ def test_version_3_letter_is_updated_without_touching_anything_else(tmp_path):
     (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     (folder / MIGRATION_MARK).write_text("x", encoding="utf-8")
     elektro = BereichStore(tmp_path / "data").get("elektroniker")
-    assert elektro.version == 6 and not elektro.anlagen_inline
+    assert elektro.version == 7 and not elektro.anlagen_inline
     assert elektro.paragraphs == ELEKTRO_PARAGRAPHS                              # the new text
     assert elektro.shift == 40 and elektro.gap == 7                              # settings kept
     assert (folder / MIGRATION_MARK).exists()
@@ -351,7 +349,7 @@ def test_version_4_letter_gets_the_new_text(tmp_path):
     data.update(version=4, paragraphs=["alter Text"], shift=41)
     (folder / "bereich.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     elektro = BereichStore(tmp_path / "data").get("elektroniker")
-    assert elektro.version == 6 and elektro.paragraphs == ELEKTRO_PARAGRAPHS and elektro.shift == 41
+    assert elektro.version == 7 and elektro.paragraphs == ELEKTRO_PARAGRAPHS and elektro.shift == 41
     assert json.loads((folder / "bereich_v4.json").read_text(encoding="utf-8"))["paragraphs"] == ["alter Text"]
 
 
@@ -374,22 +372,22 @@ def test_firmensatz_replaces_the_generic_company_paragraph(store):
     for fach in ("Betriebstechnik", ""):
         c = company(fach, name="Elektro Muster GmbH")
         neutral = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
-        assert "Bei Ihnen spricht mich besonders an" in neutral
+        assert "Bei Ihnen spricht mich besonders an" not in neutral and "Dadurch" not in neutral   # same for all
+        assert neutral.index("Hiermit bewerbe ich mich") < neutral.index("Meine Begeisterung")
         c.firmensatz, c.firmensatz_kurz, c.satz_status, c.sicherheit = satz, kurz, "ok", "mittel"
         c.firma_im_satz = "bei der Elektro Muster GmbH"
         letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
         assert letter.count(satz) == 1 and c.satz_used == "lang"
         assert "Bei Ihnen spricht mich besonders an" not in letter and "Dadurch sehe ich" not in letter
         assert letter.index("Hiermit bewerbe ich mich") < letter.index(satz) < letter.index("Meine Begeisterung")
-        moeglichkeit = elektro_values(fach)["moeglichkeit"]
-        assert f"{satz} Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}." in letter
+        assert f"{satz} Meine Begeisterung" in letter                              # its own paragraph, nothing added
         titel = f"Elektroniker für {fach}" if fach else "Elektroniker"
         assert f"Ausbildungsplatz zum {titel} bei der Elektro Muster GmbH." in letter
         body = fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
         assert body.count(kurz) == 1 and "{" not in body and "  " not in body
         c.sicherheit = "niedrig"                                                   # unsure: neutral again
         again = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
-        assert satz not in again and "Bei Ihnen spricht mich besonders an" in again      # generic paragraph back
+        assert satz not in again and "Ihre Schaltanlagen" not in again                   # neutral again
         assert "bei der Elektro Muster GmbH." in again                                 # the name rule still applies
         assert kurz not in fill(BODY, {**letter_values(b, c), "anrede": c.anrede})
 
@@ -399,10 +397,10 @@ def test_without_finder_data_the_opening_sentence_is_unchanged(store):
     b = store.get("elektroniker")
     c = company("Betriebstechnik", name="Elektro Muster GmbH")
     letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
-    assert "Ausbildungsplatz zum Elektroniker für Betriebstechnik. Bei Ihnen spricht mich besonders an" in letter
+    assert "Ausbildungsplatz zum Elektroniker für Betriebstechnik. Meine Begeisterung" in letter
     c.firma_im_satz = "bei der Elektro Muster GmbH"                 # name only, no sentence
     letter = " ".join(PdfReader(io.BytesIO(build_application(b, c))).pages[0].extract_text().split())
-    assert "für Betriebstechnik bei der Elektro Muster GmbH. Bei Ihnen spricht mich besonders an" in letter
+    assert "für Betriebstechnik bei der Elektro Muster GmbH. Meine Begeisterung" in letter
 
 
 @pytest.mark.parametrize("fach", CASES, ids=[f or "NEUTRAL" for f in CASES])
@@ -416,3 +414,14 @@ def test_longest_case_still_fits_or_falls_back(store, fach):
     c.satz_status, c.sicherheit = "ok", "hoch"
     pdf = PdfReader(io.BytesIO(build_application(store.get("elektroniker"), c)))
     assert len(pdf.pages) == 9 and c.satz_used in ("lang", "kurz", "")
+
+
+def test_the_letter_is_the_same_for_every_specialty(store):
+    from pypdf import PdfReader
+    b = store.get("elektroniker")
+    texts = set()
+    for fach in CASES:
+        letter = text_of(PdfReader(io.BytesIO(build_application(b, company(fach, name="Elektro Muster GmbH")))).pages[0])
+        titel = f"Elektroniker für {fach}" if fach else "Elektroniker"
+        texts.add(letter.replace(titel, "TITEL"))
+    assert len(texts) == 1                                                       # only the title differs
