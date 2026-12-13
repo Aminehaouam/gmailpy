@@ -554,6 +554,14 @@ für Betriebstechnik bei der Elektro Muster GmbH.") and the company sentence is
 its own paragraph after the opening one; without it the letter goes straight
 on with "Meine Begeisterung …".
 
+**Bachelor and anabin (1.20).** The Anlagen of every Bereich with an Anlagen
+list now include "Bachelorzeugnis" and "anabin-Auszug (Universität Guelma,
+Status H+)" (added once on the first start; removing them by hand is kept).
+Bereiche → *Add pages* appends a PDF (e.g. the anabin printout) to the end of
+the base PDF; empty pages are skipped and the old base PDF is kept as
+`basis_vorher_<time>.pdf`. The pages in the base PDF and the Anlagen list
+should match – check both after a change.
+
 **Bounces (1.16).** History → *Check Gmail for bounces* (or Gmail menu in
 the classic window) finds "Address not found" / "couldn't be delivered"
 replies; those addresses are never used again – the next address of the

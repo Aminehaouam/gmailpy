@@ -130,13 +130,15 @@ def test_letter_matches_the_specialty(store, fach):
     positions = [letter.index(p) for p in approved_letter(titel, group_of(fach))]
     assert positions == sorted(positions)
     assert letter.index("Sehr geehrter Herr Schmidt,") < positions[0]
-    assert "Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse" in letter
+    assert ("Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Abiturzeugnis mit Notenübersicht – Bachelorzeugnis "
+            "– anabin-Auszug (Universität Guelma, Status H+) – Praktikumszeugnisse") in letter
     assert "Tébessa, Algerien" not in letter
     assert "Sehr geehrter Herr Schmidt," in letter
     assert re.search(r"\d{2}\.\d{2}\.\d{4}", letter) and not re.search(r"Tébessa, \d", letter)
     assert all(item in letter for item in ("Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
                                            "Praktikumszeugnisse"))
-    assert "Bachelor" not in letter and "Studium" not in letter
+    body_text = letter[:letter.index("Anlagen")]                              # only the Anlagen name the Bachelor
+    assert "Bachelor" not in body_text and "Studium" not in body_text
     for other in ELEKTRO_FACH:                                                  # never a foreign specialty
         if other != fach:
             for text in (letter, subject, mail_subject, body):
@@ -425,3 +427,54 @@ def test_the_letter_is_the_same_for_every_specialty(store):
         titel = f"Elektroniker für {fach}" if fach else "Elektroniker"
         texts.add(letter.replace(titel, "TITEL"))
     assert len(texts) == 1                                                       # only the title differs
+
+
+# -- 1.20: Bachelor + anabin ----------------------------------------------------
+
+def test_bachelor_and_anabin_join_the_stored_anlagen_once(tmp_path):
+    from bereiche import ANABIN, add_bachelor_anlagen
+    root = tmp_path / "data" / "bereiche"
+    old = {"elektroniker": ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"],
+           "pflege": ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "Abiturzeugnis mit Notenübersicht"],
+           "gastronomie": []}
+    for key, anlagen in old.items():
+        (root / key).mkdir(parents=True)
+        (root / key / "bereich.json").write_text(json.dumps({"key": key, "name": key, "file_word": key, "titel": key,
+                                                             "anlagen": anlagen, "version": 7}), encoding="utf-8")
+    store = BereichStore(tmp_path / "data")
+    assert store.get("elektroniker").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
+                                                 "Bachelorzeugnis", ANABIN, "Praktikumszeugnisse"]
+    assert store.get("pflege").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", ANABIN,
+                                           "Abiturzeugnis mit Notenübersicht"]
+    assert store.get("gastronomie").anlagen == []                                # no Anlagen list: untouched
+    b = store.get("pflege")                                                      # removed by hand: stays removed
+    b.anlagen = [a for a in b.anlagen if a != ANABIN]
+    b.save()
+    assert ANABIN not in BereichStore(tmp_path / "data").get("pflege").anlagen
+    assert add_bachelor_anlagen(["Lebenslauf"]) == ["Lebenslauf", "Bachelorzeugnis", ANABIN]
+
+
+def test_add_pages_appends_the_printout_without_empty_pages(store, tmp_path):
+    from pypdf import PdfReader, PdfWriter
+    b = store.get("elektroniker")
+    before = len(PdfReader(str(b.file("basis"))).pages)
+    printout = PdfReader(io.BytesIO(_labelled_pdf(["anabin Status H+"])))
+    writer = PdfWriter()
+    writer.add_page(printout.pages[0])
+    writer.add_blank_page()                                                       # the empty browser page
+    source = tmp_path / "anabin.pdf"
+    with open(source, "wb") as f:
+        writer.write(f)
+    assert b.add_pages(source) == 1
+    pages = PdfReader(str(b.file("basis"))).pages
+    assert len(pages) == before + 1 and text_of(pages[-1]) == "anabin Status H+"
+    assert len(list(b.path.glob("basis_vorher_*.pdf"))) == 1
+    full = PdfReader(io.BytesIO(build_application(b, company("Betriebstechnik", name="Elektro Muster GmbH"))))
+    assert len(full.pages) == before + 2 and text_of(full.pages[-1]) == "anabin Status H+"
+    empty = tmp_path / "leer.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    with open(empty, "wb") as f:
+        writer.write(f)
+    with pytest.raises(ValueError):
+        b.add_pages(empty)

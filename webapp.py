@@ -666,6 +666,22 @@ class Controller:
             raise UserError(f"Could not use this file: {exc}") from exc
         return {"ok": True}
 
+    def bereich_add_pages(self, key: str) -> dict[str, Any]:
+        """Append a PDF (e.g. the anabin printout) to the end of the base PDF."""
+        b = self._get_bereich(key)
+        if not b.file("basis").exists():
+            raise UserError("Choose the base PDF first.")
+        name = self.dialogs.open_file("Choose the PDF to add at the end (e.g. the anabin printout)",
+                                      [("PDF", "*.pdf"), ("All files", "*.*")])
+        if not name:
+            return {"ok": False}
+        try:
+            count = b.add_pages(Path(name))
+        except Exception as exc:                      # noqa: BLE001
+            raise UserError(f"Could not add this file: {exc}") from exc
+        return {"ok": True, "message": f"{count} page(s) added to the end of the base PDF. "
+                                       "Check the Anlagen list matches."}
+
     def bereich_new(self, name: str) -> dict[str, Any]:
         if not name.strip():
             raise UserError("Give the new Bereich a name.")
@@ -931,6 +947,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/report": c.save_report,
                 "/api/bereich/save": lambda: c.bereich_save(body),
                 "/api/bereich/file": lambda: c.bereich_file(body.get("key", ""), body.get("kind", "")),
+                "/api/bereich/addpages": lambda: c.bereich_add_pages(body.get("key", "")),
                 "/api/bereich/new": lambda: c.bereich_new(body.get("name", "")),
                 "/api/bereich/preview": lambda: c.bereich_preview(body.get("key", "")),
                 "/api/bereich/open": lambda: c.bereich_open(body.get("key", "")),

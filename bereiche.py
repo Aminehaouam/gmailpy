@@ -111,6 +111,7 @@ class Bereich:
     exclude_ad_title: bool = False             # exclude rule also looks at the job ad title
     version: int = 1
     anlagen_inline: bool = False               # Anlagen in one line (Elektroniker) instead of a list
+    anlagen_rev: int = 0                       # 1 = Bachelorzeugnis + anabin added (1.20)
     folder: str = ""                           # set when loaded
 
     # -- files ------------------------------------------------------------
@@ -171,6 +172,51 @@ class Bereich:
         else:
             shutil.copyfile(source, self.file(kind))
 
+    def add_pages(self, source: Path) -> int:
+        """Append the pages of a PDF (e.g. the anabin printout) to the end of
+        the base PDF.  Empty pages are left out; the previous base PDF is kept
+        as basis_vorher_<time>.pdf.  Returns the number of pages added."""
+        from datetime import datetime as _dt
+        from pypdf import PdfReader
+        if not self.file("basis").exists():
+            raise ValueError("Erst das Basis-PDF wählen")
+        reader = PdfReader(str(source))
+        keep = [i for i, page in enumerate(reader.pages) if not _blank_page(page)]
+        if not keep:
+            raise ValueError("Die Datei hat keine Seite mit Inhalt")
+        added = _pdf_pages(Path(source).read_bytes(), keep)
+        old = self.file("basis").read_bytes()
+        (self.path / f"basis_vorher_{_dt.now():%Y%m%d_%H%M%S}.pdf").write_bytes(old)
+        self.file("basis").write_bytes(_pdf_join(old, added))
+        return len(keep)
+
+
+def _blank_page(page) -> bool:
+    """No text and no images (e.g. the empty 2nd page of a browser printout)."""
+    try:
+        if (page.extract_text() or "").strip():
+            return False
+        return not list(page.images)
+    except Exception:                                   # unreadable: keep it
+        return False
+
+
+ANABIN = "anabin-Auszug (Universität Guelma, Status H+)"
+BACHELOR = "Bachelorzeugnis"
+
+
+def add_bachelor_anlagen(anlagen: list[str]) -> list[str]:
+    """Bachelorzeugnis (after the Abitur) and the anabin printout (after the
+    Bachelor) - each only if it is not in the list yet."""
+    result = list(anlagen)
+    if not any("bachelor" in a.lower() for a in result):
+        after = next((i + 1 for i, a in enumerate(result) if "abitur" in a.lower()), len(result))
+        result.insert(after, BACHELOR)
+    if not any("anabin" in a.lower() for a in result):
+        after = next(i + 1 for i, a in enumerate(result) if "bachelor" in a.lower())
+        result.insert(after, ANABIN)
+    return result
+
 
 def default_bereiche() -> list[Bereich]:
     from pflege_csv import ANLAGEN, CORE_TYPES, NOT_CARE, PARAGRAPHS
@@ -195,6 +241,7 @@ class BereichStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self._adopt_second_elektroniker()
         self._update_elektroniker_text()
+        self._add_bachelor_anlagen()
         for default in default_bereiche():
             target = self.root / default.key / "bereich.json"
             if not target.exists():
@@ -221,6 +268,22 @@ class BereichStore:
         data["version"] = ELEKTRO_VERSION
         info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("Elektroniker letter updated to version %s", ELEKTRO_VERSION)
+
+    def _add_bachelor_anlagen(self) -> None:
+        """Once (1.20): Bachelorzeugnis and the anabin printout join the Anlagen
+        of every Bereich that lists Anlagen.  Removing them by hand later is
+        kept (anlagen_rev)."""
+        for info in sorted(self.root.glob("*/bereich.json")):
+            try:
+                data = json.loads(info.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if data.get("anlagen_rev", 0) >= 1 or not data.get("anlagen"):
+                continue
+            data["anlagen"] = add_bachelor_anlagen(data["anlagen"])
+            data["anlagen_rev"] = 1
+            info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            log.info("%s: Anlagen + Bachelorzeugnis/anabin", info.parent.name)
 
     def _adopt_second_elektroniker(self) -> None:
         """A second Elektroniker Bereich made by hand (e.g. "Elektroniker 2")
@@ -827,7 +890,8 @@ ELEKTRO_PARAGRAPHS = [
 # paragraph after the opening one.  Older stored texts with the "dass Sie {dass_sie}" paragraph: the finder
 # sentence replaces that sentence and the specialty part follows like this.
 ELEKTRO_SATZ_FOLLOW = "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
-ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
+ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", BACHELOR, ANABIN,
+                   "Praktikumszeugnisse"]
 ELEKTRO_VERSION = 7          # 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"; 7: one letter for all specialties
 
 

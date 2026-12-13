@@ -71,7 +71,8 @@ PARAGRAPHS = [
     "Da ich derzeit noch in Algerien lebe, würde ich mich sehr freuen, wenn wir uns zunächst in einem Videogespräch "
     "kennenlernen könnten.",
 ]
-ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "Abiturzeugnis mit Notenübersicht"]
+ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "anabin-Auszug (Universität Guelma, Status H+)",
+           "Abiturzeugnis mit Notenübersicht"]
 MAX_PDF_BYTES = 20 * 1024 * 1024
 PAGES = 6
 

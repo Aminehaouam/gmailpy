@@ -1502,6 +1502,8 @@ class App(tk.Tk):
                    command=lambda: self._bereich_file("basis")).pack(side="left")
         ttk.Button(files, text="Signature (PNG/JPG)...",
                    command=lambda: self._bereich_file("unterschrift")).pack(side="left", padx=(6, 0))
+        ttk.Button(files, text="Add pages to the end...",
+                   command=self._bereich_add_pages).pack(side="left", padx=(6, 0))
         ttk.Label(files, text="   Anschreiben on page:", style="Card.TLabel").pack(side="left")
         self.bereich_position = tk.IntVar(value=1)
         ttk.Spinbox(files, from_=1, to=30, width=4, textvariable=self.bereich_position).pack(side="left", padx=(4, 0))
@@ -1584,6 +1586,26 @@ class App(tk.Tk):
         self._bereich_refresh_list(b.key)
         if not quiet:
             self._set_status(f"Bereich '{b.name}' saved.")
+
+    def _bereich_add_pages(self) -> None:
+        """Append a PDF (e.g. the anabin printout) to the end of the base PDF."""
+        b = self._bereich_current()
+        if b is None:
+            return
+        if not b.file("basis").exists():
+            self.show_error("Choose the base PDF first.")
+            return
+        name = filedialog.askopenfilename(parent=self, filetypes=[("PDF", "*.pdf"), ("All files", "*.*")])
+        if not name:
+            return
+        try:
+            count = b.add_pages(Path(name))
+        except Exception as exc:
+            self.show_error(f"Could not add this file: {exc}")
+            return
+        messagebox.showinfo("Base PDF", f"{count} page(s) added to the end. Check the Anlagen list matches.",
+                            parent=self)
+        self._bereich_refresh_list(b.key)
 
     def _bereich_file(self, kind: str) -> None:
         b = self._bereich_current()

@@ -702,7 +702,8 @@ async function loadBereich(key) {
   $("editor").innerHTML = `<h2>${esc(d.name)}</h2>
     <div class="status">${d.status.map((s) => `<span class="pill ${s.ok ? "ok" : "no"}">${esc(s.name)}: ${esc(s.value)}</span>`).join("")}</div>
     ${d.note ? `<div class="note info" style="margin:-8px 0 16px" title="${esc(d.note_full || "")}">${esc(d.note)}</div>` : ""}
-    <div class="files">${file("basis", "Base PDF", st["base PDF"], "without the Anschreiben")}${file("unterschrift", "Signature", st["signature"], "PNG or JPG")}</div>
+    <div class="files">${file("basis", "Base PDF", st["base PDF"], "without the Anschreiben")}${file("unterschrift", "Signature", st["signature"], "PNG or JPG")}
+      ${st["base PDF"] && st["base PDF"].ok ? `<div class="file"><div class="grow"><b>Add pages</b><span>a PDF is added at the end of the base PDF (e.g. anabin printout)</span></div><button class="btn" id="bAddPages">Add …</button></div>` : ""}</div>
     <div class="form">
       <label for="fName">Name in the app</label><input id="fName" value="${esc(d.fields.name)}">
       <label for="fTitel">Job title</label><input id="fTitel" value="${esc(d.fields.titel)}">
@@ -723,6 +724,7 @@ async function loadBereich(key) {
   $("bSave").onclick = () => post("/api/bereich/save", values()).then(() => setTimeout(() => loadBereich(key), 300));
   $("bPrev").onclick = async () => { await api("/api/bereich/save", values()).catch(() => null); post("/api/bereich/preview", {key}); };
   $("bOpen").onclick = () => post("/api/bereich/open", {key});
+  if ($("bAddPages")) $("bAddPages").onclick = () => post("/api/bereich/addpages", {key}).then(() => setTimeout(() => loadBereich(key), 300));
 }
 $("bNew").onclick = () => {
   dialog(`<h3>New Bereich</h3><p>For example "Mechatroniker". It gets its own letter, base PDF and signature.</p>

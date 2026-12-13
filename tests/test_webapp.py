@@ -217,6 +217,20 @@ def test_preview_builds_the_pdf(web):
     assert web["opened"] and web["opened"][0].name == "Vorschau.pdf"
 
 
+def test_add_pages_to_the_base_pdf(web, tmp_path):
+    import test_pflege_csv as t
+    call, c = web["call"], web["c"]
+    _ready_pflege(c)
+    extra = tmp_path / "anabin.pdf"
+    extra.write_bytes(t._pdf(2))
+    web["dialogs"].answers = [str(extra)]
+    result = call("/api/bereich/addpages", {"key": "pflege"})
+    assert result["ok"] and "2 page(s)" in result["message"]
+    assert any(s["value"] == "7 Seiten" for s in call("/api/bereich?key=pflege")["status"])
+    assert call("/api/bereich/addpages", {"key": "pflege"}) == {"ok": False}            # cancelled: nothing
+    assert call("/api/bereich/addpages", {"key": "gastronomie"})["status"] == 400        # no base PDF yet
+
+
 def test_history_lists_the_database(web, tmp_path, backend):
     call, c = web["call"], web["c"]
     _ready_pflege(c)
