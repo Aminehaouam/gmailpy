@@ -111,7 +111,7 @@ class Bereich:
     exclude_ad_title: bool = False             # exclude rule also looks at the job ad title
     version: int = 1
     anlagen_inline: bool = False               # Anlagen in one line (Elektroniker) instead of a list
-    anlagen_rev: int = 0                       # 1 = Bachelorzeugnis + anabin added (1.20)
+    anlagen_rev: int = 0                       # 2 = Bachelor/anabin only for Job + Pflege (1.20.1)
     folder: str = ""                           # set when loaded
 
     # -- files ------------------------------------------------------------
@@ -201,17 +201,20 @@ def _blank_page(page) -> bool:
         return False
 
 
+ANLAGEN_REV = 2
 ANABIN = "anabin-Auszug (Universität Guelma, Status H+)"
 BACHELOR = "Bachelorzeugnis"
 
 
-def add_bachelor_anlagen(anlagen: list[str]) -> list[str]:
-    """Bachelorzeugnis (after the Abitur) and the anabin printout (after the
-    Bachelor) - each only if it is not in the list yet."""
+def add_bachelor_anlagen(anlagen: list[str], first: bool = False) -> list[str]:
+    """Bachelorzeugnis and the anabin printout right after it - each only if
+    it is not in the list yet.  The Bachelor goes after the Abitur, or with
+    first=True (jobs: highest degree first) before it."""
     result = list(anlagen)
     if not any("bachelor" in a.lower() for a in result):
-        after = next((i + 1 for i, a in enumerate(result) if "abitur" in a.lower()), len(result))
-        result.insert(after, BACHELOR)
+        abitur = next((i for i, a in enumerate(result) if "abitur" in a.lower()), None)
+        where = len(result) if abitur is None else (abitur if first else abitur + 1)
+        result.insert(where, BACHELOR)
     if not any("anabin" in a.lower() for a in result):
         after = next(i + 1 for i, a in enumerate(result) if "bachelor" in a.lower())
         result.insert(after, ANABIN)
@@ -270,20 +273,30 @@ class BereichStore:
         log.info("Elektroniker letter updated to version %s", ELEKTRO_VERSION)
 
     def _add_bachelor_anlagen(self) -> None:
-        """Once (1.20): Bachelorzeugnis and the anabin printout join the Anlagen
-        of every Bereich that lists Anlagen.  Removing them by hand later is
-        kept (anlagen_rev)."""
+        """Once: Bachelorzeugnis + anabin printout in the Anlagen of Elektroniker
+        Job (before the Abitur) and Pflege.  The Elektroniker Ausbildung does
+        not list them (1.20.0 added them there by mistake: removed again).
+        Removing them by hand later is kept (anlagen_rev)."""
         for info in sorted(self.root.glob("*/bereich.json")):
             try:
                 data = json.loads(info.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if data.get("anlagen_rev", 0) >= 1 or not data.get("anlagen"):
+            key, rev, anlagen = info.parent.name, data.get("anlagen_rev", 0), data.get("anlagen") or []
+            if rev >= ANLAGEN_REV:
                 continue
-            data["anlagen"] = add_bachelor_anlagen(data["anlagen"])
-            data["anlagen_rev"] = 1
+            if key == "elektroniker":
+                if rev == 1:
+                    anlagen = [a for a in anlagen if a not in (BACHELOR, ANABIN)]
+            elif key == "elektroniker_job" and anlagen:
+                if rev == 1:                    # 1.20.0 put them after the Abitur
+                    anlagen = [a for a in anlagen if a not in (BACHELOR, ANABIN)]
+                anlagen = add_bachelor_anlagen(anlagen, first=True)
+            elif key == "pflege" and anlagen and rev < 1:
+                anlagen = add_bachelor_anlagen(anlagen)
+            data["anlagen"], data["anlagen_rev"] = anlagen, ANLAGEN_REV
             info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-            log.info("%s: Anlagen + Bachelorzeugnis/anabin", info.parent.name)
+            log.info("%s: Anlagen %s", key, anlagen)
 
     def _adopt_second_elektroniker(self) -> None:
         """A second Elektroniker Bereich made by hand (e.g. "Elektroniker 2")
@@ -890,8 +903,10 @@ ELEKTRO_PARAGRAPHS = [
 # paragraph after the opening one.  Older stored texts with the "dass Sie {dass_sie}" paragraph: the finder
 # sentence replaces that sentence and the specialty part follows like this.
 ELEKTRO_SATZ_FOLLOW = "Ich freue mich darauf, während meiner Ausbildung {moeglichkeit}."
-ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", BACHELOR, ANABIN,
-                   "Praktikumszeugnisse"]
+ELEKTRO_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
+# Jobs: the Bachelor (highest degree) before the Abitur
+ELEKTRO_JOB_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", BACHELOR, ANABIN, "Abiturzeugnis mit Notenübersicht",
+                       "Praktikumszeugnisse"]
 ELEKTRO_VERSION = 7          # 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"; 7: one letter for all specialties
 
 
@@ -901,7 +916,7 @@ def elektroniker_job(folder: str = "") -> "Bereich":
     the specialty letter of the Ausbildung is not used here."""
     return Bereich("elektroniker_job", "Elektroniker Job", "Elektroniker_Job", "Elektroniker",
                    subject="Bewerbung als {titel} (m/w/d)", mail_subject="Bewerbung als {titel} (m/w/d)",
-                   paragraphs=[], anlagen=list(ELEKTRO_ANLAGEN),
+                   paragraphs=[], anlagen=list(ELEKTRO_JOB_ANLAGEN),
                    core_types=r"elektro|elektrik|elektrotechnik|gebäudetechnik|energie|anlagenbau|automatisierung|"
                               r"stadtwerke|netz|industrie",
                    exclude=r"informationselektronik", exclude_ad_title=True, folder=folder)

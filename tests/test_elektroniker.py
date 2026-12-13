@@ -130,15 +130,13 @@ def test_letter_matches_the_specialty(store, fach):
     positions = [letter.index(p) for p in approved_letter(titel, group_of(fach))]
     assert positions == sorted(positions)
     assert letter.index("Sehr geehrter Herr Schmidt,") < positions[0]
-    assert ("Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Abiturzeugnis mit Notenübersicht – Bachelorzeugnis "
-            "– anabin-Auszug (Universität Guelma, Status H+) – Praktikumszeugnisse") in letter
+    assert "Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse" in letter
     assert "Tébessa, Algerien" not in letter
     assert "Sehr geehrter Herr Schmidt," in letter
     assert re.search(r"\d{2}\.\d{2}\.\d{4}", letter) and not re.search(r"Tébessa, \d", letter)
     assert all(item in letter for item in ("Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
                                            "Praktikumszeugnisse"))
-    body_text = letter[:letter.index("Anlagen")]                              # only the Anlagen name the Bachelor
-    assert "Bachelor" not in body_text and "Studium" not in body_text
+    assert "Bachelor" not in letter and "Studium" not in letter and "anabin" not in letter
     for other in ELEKTRO_FACH:                                                  # never a foreign specialty
         if other != fach:
             for text in (letter, subject, mail_subject, body):
@@ -431,27 +429,50 @@ def test_the_letter_is_the_same_for_every_specialty(store):
 
 # -- 1.20: Bachelor + anabin ----------------------------------------------------
 
-def test_bachelor_and_anabin_join_the_stored_anlagen_once(tmp_path):
+def test_bachelor_and_anabin_only_for_the_job_and_pflege(tmp_path):
     from bereiche import ANABIN, add_bachelor_anlagen
     root = tmp_path / "data" / "bereiche"
-    old = {"elektroniker": ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"],
-           "pflege": ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "Abiturzeugnis mit Notenübersicht"],
-           "gastronomie": []}
-    for key, anlagen in old.items():
+    elektro = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
+    old = {"elektroniker": (elektro, 0), "elektroniker_job": (elektro, 0),
+           "pflege": (["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", "Abiturzeugnis mit Notenübersicht"], 0),
+           "gastronomie": ([], 0)}
+    for key, (anlagen, rev) in old.items():
         (root / key).mkdir(parents=True)
         (root / key / "bereich.json").write_text(json.dumps({"key": key, "name": key, "file_word": key, "titel": key,
-                                                             "anlagen": anlagen, "version": 7}), encoding="utf-8")
+                                                             "anlagen": anlagen, "anlagen_rev": rev, "version": 7}),
+                                                 encoding="utf-8")
     store = BereichStore(tmp_path / "data")
-    assert store.get("elektroniker").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht",
-                                                 "Bachelorzeugnis", ANABIN, "Praktikumszeugnisse"]
+    assert store.get("elektroniker").anlagen == elektro                          # Ausbildung: unchanged
+    assert store.get("elektroniker_job").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", ANABIN,
+                                                     "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
     assert store.get("pflege").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", ANABIN,
                                            "Abiturzeugnis mit Notenübersicht"]
-    assert store.get("gastronomie").anlagen == []                                # no Anlagen list: untouched
-    b = store.get("pflege")                                                      # removed by hand: stays removed
+    assert store.get("gastronomie").anlagen == []
+    b = store.get("elektroniker_job")                                            # removed by hand: stays removed
     b.anlagen = [a for a in b.anlagen if a != ANABIN]
     b.save()
-    assert ANABIN not in BereichStore(tmp_path / "data").get("pflege").anlagen
+    assert ANABIN not in BereichStore(tmp_path / "data").get("elektroniker_job").anlagen
     assert add_bachelor_anlagen(["Lebenslauf"]) == ["Lebenslauf", "Bachelorzeugnis", ANABIN]
+
+
+def test_the_1_20_0_mistake_is_undone_for_the_ausbildung(tmp_path):
+    from bereiche import ANABIN
+    root = tmp_path / "data" / "bereiche" / "elektroniker"
+    root.mkdir(parents=True)
+    wrong = ["Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Bachelorzeugnis", ANABIN,
+             "Praktikumszeugnisse"]
+    (root / "bereich.json").write_text(json.dumps({"key": "elektroniker", "name": "Elektroniker", "file_word": "E",
+                                                   "titel": "E", "anlagen": wrong, "anlagen_rev": 1, "version": 7}),
+                                       encoding="utf-8")
+    job = tmp_path / "data" / "bereiche" / "elektroniker_job"
+    job.mkdir()
+    (job / "bereich.json").write_text((root / "bereich.json").read_text(encoding="utf-8").replace(
+        '"elektroniker"', '"elektroniker_job"'), encoding="utf-8")
+    store = BereichStore(tmp_path / "data")
+    assert store.get("elektroniker_job").anlagen == ["Lebenslauf", "ÖSD-Zertifikat B2", "Bachelorzeugnis", ANABIN,
+                                                     "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
+    assert BereichStore(tmp_path / "data").get("elektroniker").anlagen == [
+        "Lebenslauf", "ÖSD-Zertifikat B2", "Abiturzeugnis mit Notenübersicht", "Praktikumszeugnisse"]
 
 
 def test_add_pages_appends_the_printout_without_empty_pages(store, tmp_path):

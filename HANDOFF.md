@@ -61,10 +61,11 @@ on Windows they run directly). Expected: all tests pass.
      removed, version 7); only {titel} differs; finder sentence = own paragraph.
      The Anschreiben paragraph texts were NOT changed – the user will rewrite
      them later.
-   - 1.20: Anlagen + "Bachelorzeugnis" and "anabin-Auszug (Universität Guelma,
-     Status H+)" (one-time, `anlagen_rev`); Bereiche "Add pages" appends a PDF
-     to basis.pdf (blank pages skipped, backup basis_vorher_*.pdf). The CV
-     itself is the user's own PDF and is edited on their PC.
+   - 1.20: Bereiche "Add pages" appends a PDF to basis.pdf (blank pages skipped,
+     backup basis_vorher_*.pdf). 1.20.1: "Bachelorzeugnis" + "anabin-Auszug
+     (Universität Guelma, Status H+)" only in Elektroniker Job (before the
+     Abitur) and Pflege, NOT in the Elektroniker Ausbildung (`anlagen_rev` 2
+     removes them there). CVs/base PDFs are the user's own files, never in git.
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the
    Jobsuche der Bundesagentur für Arbeit (Elektroniker Ausbildung, Elektroniker
