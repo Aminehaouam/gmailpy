@@ -666,15 +666,29 @@ class LetterTooLong(Exception):
     pass
 
 
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss",
+                         "é": "e", "è": "e", "á": "a", "à": "a"})
+
+
 def safe_name(name: str) -> str:
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip().rstrip(".")
-    cleaned = re.sub(r"\s+", "_", cleaned)
-    return cleaned[:90] or "Firma"
+    """A clean file-name part: no {placeholders}, umlauts as ae/oe/ue, only
+    letters, digits, "-" and single "_" ("FBB Elektroanlagen & Bahnstrom
+    GmbH" -> "FBB_Elektroanlagen_Bahnstrom_GmbH")."""
+    cleaned = re.sub(r"\{[^}]*\}", " ", name or "").translate(_UMLAUT)
+    cleaned = re.sub(r"[^A-Za-z0-9-]+", "_", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_-")
+    return cleaned[:90].rstrip("_-") or "Firma"
+
+
+def job_file_word(titel: str) -> str:
+    """The job (word) of a file name: "Elektroniker für {fach}" -> "Elektroniker"."""
+    word = re.split(r"\s+(?:für|fuer|im|in|der|des)\b|\{", titel or "", maxsplit=1)[0]
+    return safe_name(word) if word.strip() else "Elektroniker"
 
 
 def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE, kind: str = "Ausbildung") -> Path:
     """Amine_Haouam_Ausbildung_<Beruf>_<Firma>.pdf (jobs: kind "Bewerbung")."""
-    base = folder / f"Amine_Haouam_{kind}_{file_word}_{safe_name(company.name)}.pdf"
+    base = folder / f"Amine_Haouam_{kind}_{safe_name(file_word)}_{safe_name(company.name)}.pdf"
     path, n = base, 2
     while path.exists():
         path = base.with_name(f"{base.stem}_{n}.pdf")
@@ -982,7 +996,7 @@ class CsvRunner:
         problem = check_pdf(data, expected_pages=self._expected_pages())
         if problem:
             return self._skip(item, INVALID, problem)
-        path = (pdf_path(self.out_dir, company, safe_name(self.bereich.titel) or "Elektroniker", kind="Bewerbung")
+        path = (pdf_path(self.out_dir, company, job_file_word(self.bereich.titel), kind="Bewerbung")
                 if job else pdf_path(self.out_dir, company, self.bereich.file_word))
         path.write_bytes(data)
         item.path = path

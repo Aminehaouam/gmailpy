@@ -86,6 +86,8 @@ on Windows they run directly). Expected: all tests pass.
      real send, mark_sent_in_list writes "beworben <date>" into an empty
      `status` (atomic, BOM/; kept, name-checked; original of a _kuratiert
      copy by name).
+   - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
+     only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the
    Jobsuche der Bundesagentur für Arbeit (Elektroniker Ausbildung, Elektroniker

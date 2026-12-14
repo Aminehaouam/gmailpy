@@ -213,3 +213,16 @@ def test_the_original_list_is_marked_too_when_running_a_curated_copy(tmp_path):
     assert mark_sent_in_list(path, -1, "A GmbH", "beworben 1.1.") == ""
     assert "eindeutig" in mark_sent_in_list(path, -1, "B GmbH", "beworben 1.1.")       # two rows: none
     assert path.read_text(encoding="utf-8-sig") == "name;status\nA GmbH;beworben 1.1.\nB GmbH;\nB GmbH;\n"
+
+
+@pytest.mark.parametrize("titel, firma, expected", [
+    ("Elektroniker für {fach}", "FBB Elektronanlagen & Bahnstrom GmbH",
+     "Amine_Haouam_Bewerbung_Elektroniker_FBB_Elektronanlagen_Bahnstrom_GmbH.pdf"),
+    ("Elektroniker", "Müller-Söhne Elektrotechnik GmbH & Co. KG",
+     "Amine_Haouam_Bewerbung_Elektroniker_Mueller-Soehne_Elektrotechnik_GmbH_Co_KG.pdf"),
+    ("{titel}", "Weiß / Groß (Zweigstelle)", "Amine_Haouam_Bewerbung_Elektroniker_Weiss_Gross_Zweigstelle.pdf"),
+])
+def test_clean_file_names(tmp_path, titel, firma, expected):
+    from pflege_csv import Company, job_file_word, pdf_path
+    c = Company(name=firma, email="a@b.de", priority="A")
+    assert pdf_path(tmp_path, c, job_file_word(titel), kind="Bewerbung").name == expected
