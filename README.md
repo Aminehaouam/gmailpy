@@ -565,7 +565,9 @@ anbieten, sondern auch ___."; without a usable one (empty, unsure, 3–22 words
 rule, skip status) that clause is left out. The Ausbildung firmensatz is never
 used for jobs. E-mail: "anbei sende ich Ihnen meine Bewerbung als {stelle}. Ich
 bin ab sofort verfügbar."; PDF name `Amine_Haouam_Bewerbung_Elektroniker_<Firma>.pdf`;
-Anlagen in one line so the letter fits on one page.
+Anlagen as a list of dashes; only when a very long company name or aspect
+would push the letter onto a second page: Anlagen in one line, then without
+the aspect clause (shown in the run's note).
 
 **Job leads.** In a job run, companies already applied to for an
 **Ausbildung** (sent list, history of the app, Gmail "Sent", Job Finder

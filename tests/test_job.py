@@ -80,7 +80,8 @@ def test_job_letter_with_and_without_the_aspekt(job):
     for text in (with_it, without):
         assert "Anabin-Datenbank mit H+" in text and "Online-Vorstellungsgesprächs" in text
         assert "Ausbildungsplatz" not in text and "Mit freundlichen Grüßen" in text
-        assert "Anlagen Lebenslauf, ÖSD-Zertifikat B2, Bachelorzeugnis, anabin-Auszug" in text
+        assert ("Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Bachelorzeugnis – anabin-Auszug (Universität Guelma, "
+                "Status H+) – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse") in text      # list of dashes
 
 
 def test_the_ausbildung_firmensatz_is_not_used_in_job_letters(job):
@@ -96,7 +97,27 @@ def test_longest_case_still_fits_on_one_page(job):
     c = company(name=LONG, line2="z. Hd. Herrn Dr. Klaus-Peter Schmidt | Personalabteilung",
                 street="Sehr lange Industriestraße 123", konkreter_aspekt=" ".join(["Schaltanlagen"] * 22),
                 ad_title="Elektroniker für Energie- und Gebäudetechnik (m/w/d)")
-    assert "Schaltanlagen Schaltanlagen" in letter_text(job, c)
+    text = letter_text(job, c)
+    assert "Schaltanlagen Schaltanlagen" in text and c.satz_used == "aspekt"
+    assert "Anlagen Lebenslauf, ÖSD" in text and c.satz_note == "Anlagen in einer Zeile (Platz)"   # only then
+
+
+def test_normal_case_keeps_the_list_and_the_aspekt(job):
+    c = company(konkreter_aspekt=ASPEKT, line2="z. Hd. Herrn Klaus Schmidt", ad_title="Elektroniker (m/w/d)")
+    text = letter_text(job, c)
+    assert ASPEKT in text and "Anlagen – Lebenslauf" in text and c.satz_used == "aspekt" and c.satz_note == ""
+
+
+def test_1_21_0_job_bereich_gets_the_list_back_and_keeps_its_text(tmp_path):
+    folder = tmp_path / "data" / "bereiche" / "elektroniker_job"
+    folder.mkdir(parents=True)
+    (folder / "bereich.json").write_text(json.dumps({
+        "key": "elektroniker_job", "name": "Elektroniker Job", "file_word": "Elektroniker_Job",
+        "titel": "Elektroniker", "subject": "Bewerbung als {stelle}", "paragraphs": ["selbst geändert"],
+        "job_mode": True, "job_version": 1, "anlagen_inline": True, "anlagen": ["Lebenslauf"], "anlagen_rev": 2}),
+        encoding="utf-8")
+    b = BereichStore(tmp_path / "data").get("elektroniker_job")
+    assert not b.anlagen_inline and b.paragraphs == ["selbst geändert"] and b.job_version == 2
 
 
 def test_job_mail_has_no_ausbildung_wording(job):
@@ -121,7 +142,7 @@ def test_stored_job_bereich_gets_the_new_letter_once(tmp_path):
         "anlagen": ["Lebenslauf", "Zeugnisse"], "anlagen_rev": 2}), encoding="utf-8")
     b = BereichStore(tmp_path / "data").get("elektroniker_job")
     assert b.paragraphs == JOB_PARAGRAPHS and b.job_mode and b.subject == "Bewerbung als {stelle}"
-    assert b.anlagen_inline and b.anlagen == ["Lebenslauf", "Zeugnisse"]           # Anlagen kept
+    assert not b.anlagen_inline and b.anlagen == ["Lebenslauf", "Zeugnisse"]       # Anlagen kept, as a list
     assert (folder / "basis.pdf").read_bytes() == original
     assert "alter Jobtext" in (folder / "bereich_job_v0.json").read_text(encoding="utf-8")
     b.paragraphs = ["von Hand geändert"]

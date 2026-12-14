@@ -69,7 +69,8 @@ on Windows they run directly). Expected: all tests pass.
    - 1.21: Elektroniker Job = direct employment. job_mode Bereich: the user's
      job letter (JOB_PARAGRAPHS, job_version 1), {stelle} (firmensatz.stelle_of),
      {konkreter_aspekt} (firmensatz.aspekt_ok, finder column; clause dropped
-     when missing), JOB_BODY, Anlagen inline. Job runs skip Ausbildung-applied
+     when missing), JOB_BODY. 1.21.1 (job_version 2): Anlagen as a dash list
+     again; _build_job_application falls back to one line, then no aspect. Job runs skip Ausbildung-applied
      companies as LEAD ("Job-Lead (später)") - until the user says to apply
      there as a job; earlier "Bewerbung als" mails count as already applied.
 

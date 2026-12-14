@@ -855,8 +855,11 @@ class CsvRunner:
         satz = ("Firmensatz verwendet" + (" (kurz)" if company.satz_used == "kurz" else "")) if company.satz_used \
             else (f"ohne Firmensatz: {company.satz_note}" if company.satz_status else "")
         if getattr(self.bereich, "job_mode", False):
-            satz = ("konkreter Aspekt verwendet" if values.get("konkreter_aspekt")
-                    else "ohne konkreten Aspekt" + (f" ({aspekt_note(company)})" if company.konkreter_aspekt else ""))
+            satz = "; ".join(x for x in (
+                "konkreter Aspekt verwendet" if company.satz_used == "aspekt" else
+                "ohne konkreten Aspekt" + (f" ({aspekt_note(company) or company.satz_note})"
+                                           if company.konkreter_aspekt else ""),
+                company.satz_note if company.satz_used == "aspekt" else "") if x)
             company.note = "; ".join(x for x in (company.note, satz) if x)
         elif company.satz_used or company.satz_status:
             company.note = "; ".join(x for x in (company.note, satz) if x)

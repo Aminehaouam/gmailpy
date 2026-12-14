@@ -295,13 +295,17 @@ class BereichStore:
             data = json.loads(info.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if data.get("job_version", 0) >= JOB_VERSION:
+        version = data.get("job_version", 0)
+        if version >= JOB_VERSION:
             return
-        backup = info.with_name(f"bereich_job_v{data.get('job_version', 0)}.json")
+        backup = info.with_name(f"bereich_job_v{version}.json")
         if not backup.exists():
             shutil.copyfile(info, backup)
-        data.update(paragraphs=list(JOB_PARAGRAPHS), subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT, job_mode=True,
-                    job_version=JOB_VERSION, specialty_mode="", **JOB_LAYOUT)
+        if version >= 1:                                # 1.21.0 -> list of dashes; the letter text stays
+            data.update(job_version=JOB_VERSION, **JOB_LAYOUT)
+        else:
+            data.update(paragraphs=list(JOB_PARAGRAPHS), subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT,
+                        job_mode=True, job_version=JOB_VERSION, specialty_mode="", **JOB_LAYOUT)
         info.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("Elektroniker Job: new letter (version %s)", JOB_VERSION)
 
@@ -746,9 +750,9 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     letter (noted in company.satz_note).  Raises LetterTooLong if even the
     neutral letter does not fit."""
     from firmensatz import decide, kurz_ok
-    use, why = decide(company)
     if getattr(bereich, "job_mode", False):
-        use, why = False, ""                         # jobs: {konkreter_aspekt} instead of the firmensatz
+        return _build_job_application(bereich, company, today)
+    use, why = decide(company)
     tries = [("lang", company.firmensatz)] if use else []
     if use and kurz_ok(company):
         tries.append(("kurz", company.firmensatz_kurz))
@@ -772,13 +776,44 @@ def build_application(bereich: Bereich, company: Any, today: date | None = None)
     raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
 
 
-def _build_application(bereich: Bereich, company: Any, today: date | None, satz: str) -> bytes:
+def _build_job_application(bereich: Bereich, company: Any, today: date | None) -> bytes:
+    """Job letter ({konkreter_aspekt} instead of the firmensatz).  Anlagen as a
+    list of dashes; only if the page is too full: Anlagen in one line, then
+    without the aspect clause (noted in company.satz_note)."""
+    from firmensatz import aspekt_ok
+    has = bool(aspekt_ok(company))
+    tries = [(True, False), (True, True)] if has else []
+    tries += [(False, False), (False, True)]
+    for n, (aspekt, inline) in enumerate(tries):
+        try:
+            data = _build_application(bereich, company, today, "", inline=inline, aspekt=aspekt)
+        except LetterTooLong:
+            if n == len(tries) - 1:
+                raise
+            continue
+        note = "; ".join(x for x in (
+            "Anlagen in einer Zeile (Platz)" if inline else "",
+            "konkreter Aspekt passt nicht auf die Seite" if has and not aspekt else "") if x)
+        for attr, value in (("satz_used", "aspekt" if aspekt else ""), ("satz_note", note)):
+            try:
+                setattr(company, attr, value)
+            except AttributeError:
+                pass
+        return data
+    raise LetterTooLong("Anschreiben passt nicht auf eine Seite")
+
+
+def _build_application(bereich: Bereich, company: Any, today: date | None, satz: str,
+                       inline: bool | None = None, aspekt: bool = True) -> bytes:
     from pypdf import PdfReader, PdfWriter
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfgen import canvas
     regular, bold = _fonts()
     values = letter_values(bereich, company)
+    if not aspekt:
+        values["konkreter_aspekt"] = ""
+    inline = bereich.anlagen_inline if inline is None else inline
     width, height, left, right, shift = 595.3, 841.9, 85.08, 510.3, bereich.shift
     buffer = io.BytesIO()
     page = canvas.Canvas(buffer, pagesize=(width, height))
@@ -821,7 +856,7 @@ def _build_application(bereich: Bereich, company: Any, today: date | None, satz:
     if bereich.anlagen:
         end += 10
         line(left, end, "Anlagen", bold)
-        items = (_wrap(", ".join(bereich.anlagen), regular, 11, right - left) if bereich.anlagen_inline
+        items = (_wrap(", ".join(bereich.anlagen), regular, 11, right - left) if inline
                  else [f"– {item}" for item in bereich.anlagen])
         for item in items:
             end += 13
@@ -992,9 +1027,9 @@ JOB_PARAGRAPHS = [
     "Um die notwendigen Schritte für meine Arbeitsaufnahme und meinen Umzug nach Deutschland kümmere ich mich selbst.",
     "Ich freue mich auf die Möglichkeit eines Online-Vorstellungsgesprächs.",
 ]
-JOB_VERSION = 1
-# the long job letter needs the room: Anlagen in one line, the letter a little higher
-JOB_LAYOUT = {"anlagen_inline": True, "shift": 36.0, "gap": 8.0}
+JOB_VERSION = 2              # 2: Anlagen as a list of dashes again (1.21.1)
+# the long job letter: a little higher on the page; Anlagen as a list (one line only if it does not fit)
+JOB_LAYOUT = {"anlagen_inline": False, "shift": 36.0, "gap": 8.0}
 
 
 def elektroniker_job(folder: str = "") -> "Bereich":
