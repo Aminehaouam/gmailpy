@@ -216,3 +216,10 @@ def test_web_review_shows_the_aspekt_for_jobs(job):
     shown = webapp.Controller._satz(c, True)
     assert shown["used"] == "ja" and shown["text"] == ASPEKT and shown["quelle"].endswith("/karriere")
     assert webapp.Controller._satz(company(konkreter_aspekt="zu kurz"), True)["used"] == "nein"
+
+
+def test_the_date_never_has_tebessa_before_it(job):
+    import re
+    job.date_prefix = "Tébessa, "                                   # an old saved setting
+    text = letter_text(job, company())
+    assert "Tébessa, " not in text and re.search(r"\d{2}\.\d{2}\.\d{4}", text)

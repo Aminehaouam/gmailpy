@@ -111,7 +111,7 @@ class Bereich:
     mail_subject: str = "Bewerbung um einen Ausbildungsplatz zum {titel} (m/w/d)"
     paragraphs: list[str] = field(default_factory=list)   # after the salutation; may use {fach} {firma} {ort}
     anlagen: list[str] = field(default_factory=list)
-    date_prefix: str = ""                      # "Tébessa, " before the date
+    date_prefix: str = ""                      # not used any more (1.21.3: only the date)
     shift: float = 30.0                        # letter layout (as in Bewerbungs_App.html)
     gap: float = 8.0
     subject_size: float = 12.5
@@ -834,7 +834,8 @@ def _build_application(bereich: Bereich, company: Any, today: date | None, satz:
     date_top = 190.9
     if bereich.specialty_mode == "elektro" and len(recipient) > 4:
         date_top += 13.44                    # long name: date below the address block, not beside it
-    line(0, date_top, bereich.date_prefix + (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
+    # only the date - never "Tébessa, " before it (the user's wish, 1.21.3; date_prefix is ignored)
+    line(0, date_top, (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
     y = 238.77
     for text in _wrap(fill(bereich.subject, values).strip(), bold, bereich.subject_size, right - left):
         line(left, y + 2.25, text, bold, bereich.subject_size)
