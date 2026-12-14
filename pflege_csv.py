@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from firmensatz import SATZ_COLUMNS
+from firmensatz import FINDER_COLUMNS, SATZ_COLUMNS
 
 log = logging.getLogger(__name__)
 
@@ -141,8 +141,8 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     result = [{(k or "").strip().lower(): (v or "").strip() for k, v in row.items()} for row in rows]
     if result and "firma" in result[0] and "name" not in result[0]:
         result = [from_job_finder(row) for row in result]
-    from firmensatz import merge_side_file
-    return merge_side_file(result, Path(path))
+    from firmensatz import merge_online_links, merge_side_file
+    return merge_online_links(merge_side_file(result, Path(path)), Path(path))
 
 
 def from_job_finder(row: dict[str, str]) -> dict[str, str]:
@@ -167,7 +167,7 @@ def from_job_finder(row: dict[str, str]) -> dict[str, str]:
         "specialty": row.get("fachrichtung", ""),
         "evidence_text": row.get("stellenbeschreibung", ""),
         "type": row.get("ausbildungsberuf", ""),
-        **{key: row[key] for key in SATZ_COLUMNS if key in row},     # the finder's company sentences
+        **{key: row[key] for key in SATZ_COLUMNS + FINDER_COLUMNS if key in row},
     }
 
 
@@ -215,6 +215,18 @@ class Company:
     konkreter_aspekt: str = ""  # job letters: "..., sondern auch ___." (firmensatz.aspekt_ok)
     aspekt_sicherheit: str = ""
     aspekt_quelle_url: str = ""
+    aspekt_quelle: str = ""     # the page the aspect came from (review only, never in the letter)
+    aspekt_fakt: str = ""       # the fact behind the aspect (review only)
+    # newer JobFinder lists (see select_companies; "" / False in older lists)
+    finder_list: bool = False   # the list has the prioritaet column
+    passung: int = -1           # 0-100 (-1 = unknown)
+    stellenbezeichnung: str = ""    # clean job title with (m/w/d) - {stelle} of job letters
+    referenznummer: str = ""    # the company's own Kennziffer
+    ba_referenznummer: str = ""
+    anrede_fixed: bool = False  # the list's anrede column decides - never the website/name guess
+    pruefen: str = ""           # notes for the user (never in the letter)
+    spricht_dagegen: str = ""
+    alle_stellen: str = ""
 
     @property
     def own_addresses(self) -> list[str]:
@@ -250,6 +262,9 @@ def _priority(row: dict[str, str], main_email: bool, core: re.Pattern = CORE_TYP
     return "D", (row.get("type") or "sonstige") + ("" if main_email else ", nur Nebenadresse")
 
 
+FINDER_D = "D - passt schlecht (nicht automatisch senden, Liste für dich)"
+STATUS_SET = "Status in der Liste schon gesetzt"
+ONLINE = "online bewerben (keine E-Mail-Adresse)"
 DUPLICATE = "doppelt (gleiche Organisation: gleiche E-Mail-Domain oder gleicher Name - eine Bewerbung)"
 NO_TRAINING_LIST = "bildet nicht aus"
 
@@ -294,6 +309,41 @@ def contact_warnings(companies: list["Company"]) -> list[str]:
             for key, names in seen.items() if len(names) > 1]
 
 
+def is_finder_row(row: dict[str, str]) -> bool:
+    """A row of the newer JobFinder lists: its prioritaet/passung columns
+    (not the app's own curated file, which adds "prioritaet" + "grund")."""
+    return "passung" in row or ("prioritaet" in row and "grund" not in row)
+
+
+def finder_address(row: dict[str, str]) -> str:
+    """Newer JobFinder lists: email_bewerbung, else email, else ad_email -
+    never a guessed or other address ("" = none)."""
+    for key in ("email_bewerbung", "email", "ad_email"):
+        for part in re.split(r"[\s,;|]+", row.get(key) or ""):
+            part = part.strip().strip(".").lower().removeprefix("mailto:")
+            if EMAIL_RE.match(part):
+                return part
+    return ""
+
+
+def finder_anrede(row: dict[str, str], contact: str) -> tuple[str, str]:
+    """(anrede, z. Hd. line) from the list's anrede column, exactly - the
+    neutral greeting if it is empty.  The first name of the line comes from
+    the contact only if the last name is the same."""
+    from firmen import fold, parse_person
+    from firmensatz import NEUTRAL_ANREDE, anrede_of
+    anrede = anrede_of(row.get("anrede", "")) or NEUTRAL_ANREDE
+    m = re.match(r"^Sehr geehrte(r Herr| Frau)\s+(.+),$", anrede)
+    if not m:
+        return anrede, "Personalabteilung"
+    name = m.group(2)
+    listed = parse_person(contact)
+    if listed is not None and listed.first and fold(listed.last) == fold(name.split()[-1]) and \
+            listed.first not in name:
+        name = name[: -len(name.split()[-1])] + f"{listed.first} {name.split()[-1]}"
+    return anrede, ("z. Hd. Herrn " if "Herr" in m.group(1) else "z. Hd. Frau ") + name
+
+
 def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
                      row_reasons: dict[int, str] | None = None, core_types: str | None = None,
                      exclude: str | None = None, exclude_ad_title: bool = False,
@@ -328,7 +378,23 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
     alias: dict[str, str] = {}          # e-mail domain -> organisation
     for index, row in enumerate(rows):
         name = re.sub(r"\s+", " ", row.get("name", "")).strip()
+        finder = is_finder_row(row)             # newer JobFinder list (Elektroniker)
         emails = _emails_of(row)
+        if finder:
+            first = finder_address(row)
+            emails = [first] if first else []
+            if (row.get("status") or "").strip():
+                skip(STATUS_SET, row)           # the user's own status: never send again
+                row_reasons[index] = f"{STATUS_SET}: {row['status'].strip()}"
+                continue
+            if (row.get("prioritaet") or "").strip().upper() == "D":
+                skip(FINDER_D, row)
+                row_reasons[index] = "; ".join(x for x in (FINDER_D, row.get("spricht_dagegen", "").strip()) if x)
+                continue
+            if name and not emails and (row.get("bewerbung_online") or "").strip():
+                skip(ONLINE, row)
+                row_reasons[index] = f"{ONLINE}: {row['bewerbung_online'].strip()}"
+                continue
         status = row.get("satz_status", "")
         if is_skip(status, "schon beworben"):
             skip(AUSBILDUNG_LEAD if job_mode else ALREADY_APPLIED, row)
@@ -346,10 +412,10 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
         main = (row.get("email") or "").lower().strip()
         ranked = sorted(emails, key=_rank_address)
         chosen = main if main in emails and _rank_address(main) < 100 else ranked[0]
-        if prefer_apply_address:
+        if prefer_apply_address and not finder:
             chosen = _apply_address(chosen, emails)
         found = (row.get("email_bewerbung") or "").strip().lower()
-        if found in emails and found != chosen and _rank_address(found) < 100 and \
+        if not finder and found in emails and found != chosen and _rank_address(found) < 100 and \
                 (not main or _GENERIC.match(chosen.split("@", 1)[0]) or _rank_address(chosen) >= 100):
             chosen = found                  # the finder's application address instead of info@
         if any(e in sent_keys or (one_per_org and domain_key(e) in sent_keys) for e in emails):
@@ -360,30 +426,46 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             skip(NO_TRAINING_LIST, row)
             continue
         priority, why = _priority(row, chosen == main, core)
+        passung = int(row["passung"]) if (row.get("passung") or "").strip().isdigit() else -1
+        if finder:
+            priority = (row.get("prioritaet") or "").strip().upper()
+            priority = priority if priority in ("A", "B", "C") else "C"
+            why = f"JobFinder {priority}" + (f", Passung {passung}" if passung >= 0 else "") + \
+                (" - Initiativbewerbung" if priority == "C" else "")
         address = re.match(r"^(.+?),\s*(\d{5})\s+(.+)$", row.get("address") or "")
         town = address.group(3) if address else ""
         clean = clean_company_name(name, town)
         official = clean_company_name(row.get("firma_offiziell", ""), town) if row.get("firma_offiziell") else None
-        if clean.unclear and official is not None and not official.unclear:
+        if official is not None and (finder or "anrede" in row):
+            from firmen import CleanName
+            clean = CleanName(" ".join(row["firma_offiziell"].split()), "")     # the finder's name, as it is
+        elif clean.unclear and official is not None and not official.unclear:
             clean = official                # the finder read the real name on the website
         contact = row.get("contact", "")
         if not contact.strip() and re.match(r"^(Frau|Herr)\s+\S", (row.get("ansprechpartner") or "").strip()):
             contact = row["ansprechpartner"].strip()        # fallback only: never overrides a listed contact
-        anrede, line2 = address_line(resolve_greeting(chosen, contact), contact)
+        fixed = "anrede" in row                 # the list's anrede column: exactly, never a guessed gender
+        anrede, line2 = finder_anrede(row, contact) if fixed else address_line(resolve_greeting(chosen, contact),
+                                                                              contact)
         start_year = (row.get("ad_start") or "")[:4]
         company = Company(
             name=clean.name, raw_name=name, unclear=clean.unclear, website=row.get("website", ""),
             contact=contact, ad_start=row.get("ad_start", ""), email=chosen, priority=priority, reason=why, kind=row.get("type", ""),
             street=address.group(1) if address else "", city=f"{address.group(2)} {address.group(3)}" if address else "",
             anrede=anrede, line2=line2, beginn=start_year if start_year.isdigit() and start_year >= "2027" else "2027",
-            score=int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
+            score=passung if finder and passung >= 0 else
+            int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
+            finder_list=finder, passung=passung, anrede_fixed=fixed,
             other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
             ort=address.group(3) if address else "",
             firma_im_satz=valid_firma_im_satz(row.get("firma_im_satz", ""), town),
             **{key: (row.get(key) or "").strip() for key in ("firmensatz", "firmensatz_kurz", "satz_status",
                                                               "sicherheit", "bildet_aus", "quelle_url",
                                                               "fakt_original", "konkreter_aspekt",
-                                                              "aspekt_sicherheit", "aspekt_quelle_url")},
+                                                              "aspekt_sicherheit", "aspekt_quelle_url",
+                                                              "aspekt_quelle", "aspekt_fakt", "stellenbezeichnung",
+                                                              "referenznummer", "ba_referenznummer", "pruefen",
+                                                              "spricht_dagegen", "alle_stellen")},
             ad_title=(row.get("ad_title") or "").strip(),
             email_bewerbung=(row.get("email_bewerbung") or "").strip().lower() if
             (row.get("email_bewerbung") or "").strip().lower() in emails else "",
@@ -531,11 +613,12 @@ def write_curated_csv(curation: Curation, target: Path) -> None:
     original = list(curation.rows[0].keys()) if curation.rows else []
     with open(target, "w", newline="", encoding="utf-8-sig") as fh:
         writer = csv.writer(fh, delimiter=";")
-        writer.writerow(original + ["prioritaet", "grund"])
+        own = "prioritaet" in original                  # JobFinder list: its prioritaet column stays
+        writer.writerow(original + ([] if own else ["prioritaet"]) + ["grund"])
         for c in curation.companies:
             row = dict(curation.rows[c.row_index])
             row["email"] = c.email                     # the chosen best address
-            writer.writerow([row.get(k, "") for k in original] + [c.priority, c.reason])
+            writer.writerow([row.get(k, "") for k in original] + ([] if own else [c.priority]) + [c.reason])
 
 
 def write_selection(companies: list[Company], target: Path) -> None:
@@ -601,11 +684,12 @@ def pdf_path(folder: Path, company: Company, file_word: str = JOB_TITLE, kind: s
 
 def mail_body(company: Company) -> str:
     """The e-mail text (bereiche.BODY) for a Pflegefachmann application."""
-    from bereiche import BODY, fill, start_text
+    from bereiche import BODY, fill, start_text, with_reference
     from firmensatz import kurz_ok
-    return fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
-                       "startdatum": start_text(company.beginn, company.ad_start),
-                       "firmensatz_kurz": " ".join(company.firmensatz_kurz.split()) if kurz_ok(company) else ""})
+    return with_reference(fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
+                                      "startdatum": start_text(company.beginn, company.ad_start),
+                                      "firmensatz_kurz": " ".join(company.firmensatz_kurz.split())
+                                      if kurz_ok(company) else ""}), company)
 
 
 def aspekt_note(company: Company) -> str:
@@ -796,7 +880,7 @@ class CsvRunner:
         from file_scanner import PdfFile, sha256_of_file
         from gmail_client import GmailApiError, GmailAuthError, GmailError, GmailNetworkError
         company = item.data
-        from bereiche import LetterTooLong as TooLong, body_template, build_application, fill, letter_values
+        from bereiche import LetterTooLong as TooLong, build_application, fill, letter_values, mail_text
         assert company is not None and self.out_dir is not None
         # Bounced addresses ("Address not found"): never again; the next own address instead.
         bounced = self.db.bounced() if hasattr(self.db, "bounced") else set()
@@ -849,8 +933,8 @@ class CsvRunner:
         st = path.stat()
         pdf = PdfFile(path=path, size=st.st_size, mtime=st.st_mtime, sha256=sha256_of_file(path))
         values = letter_values(self.bereich, company)
-        subject = fill(self.bereich.mail_subject, values)
-        body = fill(body_template(self.bereich), {**values, "anrede": company.anrede})
+        subject = fill(self.bereich.mail_subject, values).strip() + values["betreff_zusatz"]
+        body = mail_text(self.bereich, company, values)
         item.draft_subject = subject
         satz = ("Firmensatz verwendet" + (" (kurz)" if company.satz_used == "kurz" else "")) if company.satz_used \
             else (f"ohne Firmensatz: {company.satz_note}" if company.satz_status else "")
@@ -922,9 +1006,10 @@ class CsvRunner:
                 notes.append(f"Name getrennt: '{company.raw_name}' -> '{company.name}'")
             else:
                 return f"Firmenname unklar ({company.unclear}): '{company.raw_name}' - bitte in der Liste korrigieren"
-        person = resolve_greeting(company.email, company.contact, info.persons() if info else None,
-                                  info.contact_person() if info else None)
-        company.anrede, company.line2 = address_line(person, company.contact)
+        person = None if company.anrede_fixed else resolve_greeting(
+            company.email, company.contact, info.persons() if info else None, info.contact_person() if info else None)
+        if not company.anrede_fixed:                    # the list's anrede column is never overridden
+            company.anrede, company.line2 = address_line(person, company.contact)
         if person is not None:
             key = f"{person.first[:1] or person.initial} {person.last}".lower()
             other = self._contacts.get(key)

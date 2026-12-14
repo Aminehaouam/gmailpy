@@ -36,7 +36,7 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+from pflege_csv import (FINDER_D, ONLINE, aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
                         select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
@@ -528,15 +528,37 @@ class Controller:
         if path is None or b is None:
             raise UserError("Choose the list and what you apply as first.")
         saved = self._saved_specialties(b)
-        companies, _ = select_companies(read_csv(path), self.bereiche.sent_list(), **bereich_rules(b),
+        rows_in, reasons = read_csv(path), {}
+        companies, _ = select_companies(rows_in, self.bereiche.sent_list(), reasons, **bereich_rules(b),
                                         one_per_org=self.one_per_org)
         prios = set(self.priorities())
+        finder = any(c.finder_list for c in companies)
         rows = [{"email": c.email, "name": c.name, "ort": c.ort or c.city, "detected": c.fach,
-                 "fach": saved.get(c.email, c.fach), "ad": c.reason, "satz": self._satz(c, b.job_mode)}
+                 "fach": saved.get(c.email, c.fach), "ad": c.reason, "satz": self._satz(c, b.job_mode),
+                 "check": self._check(b, c) if finder or b.job_mode else None}
                 for c in companies if c.priority in prios]
         found = (lambda c: c.konkreter_aspekt) if b.job_mode else (lambda c: c.satz_status or c.firmensatz)
+
+        def left_out(prefix: str) -> list[dict[str, str]]:
+            return [{"name": rows_in[i].get("name", "?"), "why": why[len(prefix):].strip(" :;")}
+                    for i, why in sorted(reasons.items()) if why.startswith(prefix)]
         return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH),
-                "sentences": any(found(c) for c in companies if c.priority in prios)}
+                "sentences": any(found(c) for c in companies if c.priority in prios) or finder,
+                "check": finder or b.job_mode,
+                "d_list": left_out(FINDER_D), "online": left_out(ONLINE)}
+
+    @staticmethod
+    def _check(b, c) -> dict[str, Any]:
+        """What the user checks before each send (JobFinder lists)."""
+        from bereiche import aspekt_sentence, fill, letter_values
+        from firmensatz import pruefen_hits
+        values = letter_values(b, c)
+        return {"prio": c.priority, "passung": c.passung, "stelle": values.get("stelle", ""),
+                "anrede": c.anrede, "satz": aspekt_sentence(b, c) if b.job_mode else "",
+                "aspekt_used": bool(values.get("konkreter_aspekt")) if b.job_mode else False,
+                "fakt": c.aspekt_fakt, "quelle": c.aspekt_quelle or c.aspekt_quelle_url,
+                "betreff": fill(b.mail_subject, values).strip() + values.get("betreff_zusatz", ""),
+                "email": c.email, "pruefen": c.pruefen, "pruefen_hits": pruefen_hits(c.pruefen)}
 
     @staticmethod
     def _satz(c, job: bool = False) -> dict[str, str]:

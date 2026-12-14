@@ -10,7 +10,7 @@ pytest.importorskip("reportlab")
 pytest.importorskip("pypdf")
 
 from bereiche import (JOB_BODY, JOB_PARAGRAPHS, BereichStore, body_template, build_application,  # noqa: E402
-                      fill, letter_values)
+                      fill, letter_values, mail_text)
 from firmensatz import aspekt_ok, aspekt_problem, stelle_of  # noqa: E402
 from pflege_csv import (ALREADY, AUSBILDUNG_LEAD, LEAD, Company, CsvRunner, curate,  # noqa: E402
                         select_companies)
@@ -84,13 +84,13 @@ def test_job_letter_with_and_without_the_aspekt(job):
                 "Status H+) – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse") in text      # list of dashes
 
 
-def test_the_ausbildung_firmensatz_is_not_used_in_job_letters(job):
+def test_the_firmensatz_is_not_in_the_job_letter_but_kurz_is_in_the_mail(job):
     c = company(firmensatz="Mich spricht an, dass Sie Schaltanlagen für Stadtwerke bauen und warten.",
                 firmensatz_kurz="Ihre Schaltanlagen sprechen mich an.", satz_status="ok", sicherheit="hoch")
     text = letter_text(job, c)
     assert "Schaltanlagen" not in text and c.satz_used == ""
-    body = fill(body_template(job), {**letter_values(job, c), "anrede": c.anrede})
-    assert "Schaltanlagen" not in body
+    body = mail_text(job, c)                # 1.22.0: firmensatz_kurz goes into the e-mail (user's spec)
+    assert "Elektroniker (m/w/d). Ihre Schaltanlagen sprechen mich an. Ich bin ab sofort verfügbar." in body
 
 
 def test_longest_case_still_fits_on_one_page(job):
@@ -124,7 +124,7 @@ def test_job_mail_has_no_ausbildung_wording(job):
     c = company(ad_title="Elektroniker (m/w/d) für Betriebstechnik")
     values = letter_values(job, c)
     assert fill(job.mail_subject, values) == "Bewerbung als Elektroniker (m/w/d) für Betriebstechnik"
-    body = fill(body_template(job), {**values, "anrede": c.anrede})
+    body = mail_text(job, c)
     assert body == ("Sehr geehrter Herr Schmidt,\n\nanbei sende ich Ihnen meine Bewerbung als Elektroniker (m/w/d) "
                     "für Betriebstechnik. Ich bin ab sofort verfügbar.\n\nÜber eine Rückmeldung freue ich mich.\n\n"
                     "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")

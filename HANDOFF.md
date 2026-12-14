@@ -73,6 +73,17 @@ on Windows they run directly). Expected: all tests pass.
      again; _build_job_application falls back to one line, then no aspect. Job runs skip Ausbildung-applied
      companies as LEAD ("Job-Lead (später)") - until the user says to apply
      there as a job; earlier "Bewerbung als" mails count as already applied.
+   - 1.21.2: update card always visible + "Check again"; 1.21.3: date without "Tébessa, ".
+   - 1.22: newer JobFinder columns (pflege_csv.is_finder_row: `passung`, or
+     `prioritaet` without the app's own `grund`). prioritaet A/B/C (empty=C,
+     sorted by passung), D + set `status` skipped (FINDER_D / STATUS_SET),
+     finder_address (email_bewerbung > email > ad_email), ONLINE skip from
+     `<list>_stellen.csv` (firmensatz.merge_online_links), anrede column exact
+     (finder_anrede, anrede_fixed - _prepare never overrides), stellenbezeichnung,
+     firma_offiziell, Kennziffer/Referenznummer (firmensatz.reference_of,
+     values["betreff_zusatz"], bereiche.with_reference/mail_text), review
+     `check` column + D / online lists (webapp.Controller._check). Status is
+     NOT written back yet (offer it to the user).
 
 2. **Ausbildung Job Finder** (`jobfinder/`): collects listings from the
    Jobsuche der Bundesagentur für Arbeit (Elektroniker Ausbildung, Elektroniker

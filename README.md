@@ -575,6 +575,30 @@ the aspect clause (shown in the run's note).
 leads for later, not "already applied". A company that already got a job
 application ("Bewerbung als …") is "schon beworben" as usual.
 
+**Newer JobFinder lists (1.22).** Lists with the columns `prioritaet` /
+`passung` (Elektroniker): A, then B (each by passung, high first), then C as
+an initiative application (no Kennziffer, `Elektroniker (m/w/d)`); empty =
+C. **D is never sent** – shown in the review as "Not sent: priority D" with
+`spricht_dagegen`. A row whose `status` is set is never sent; the app never
+writes into `status`. Address: `email_bewerbung`, else `email`, else
+`ad_email` – never another one. No address but a `bewerbung_online` link in
+`<list>_stellen.csv` → "Apply online" list (the `_stellen.csv` is only read,
+never sent from). `anrede` (all lists that have the column) is used exactly;
+empty = "Sehr geehrte Damen und Herren,"; the website never changes it.
+`stellenbezeichnung` is `{stelle}` (empty = `Elektroniker (m/w/d)`).
+`firma_offiziell` is the company name when set. `referenznummer` →
+Betreff "… – Kennziffer X", else `ba_referenznummer` → "… – Referenznummer X",
+in the e-mail subject and the letter, plus once in the e-mail ("Ich beziehe
+mich auf Ihre Stellenanzeige mit der Kennziffer X."). `firmensatz_kurz` is in
+the job e-mail again. The review before the run shows priority + passung,
+Stelle, Anrede, the finished aspect sentence with `aspekt_fakt` /
+`aspekt_quelle`, Betreff, address and `pruefen` (red when it names
+Führerschein, Anerkennung/ZAB, Berufserfahrung or Schicht). `pruefen`,
+`spricht_dagegen`, `aspekt_fakt` and `aspekt_quelle` never go into a letter.
+
+**Update card (1.21.2/1.21.3).** The update card is always shown, with
+"Check again"; the letter date has no "Tébessa, " any more.
+
 **Bachelor and anabin (1.20).** "Bachelorzeugnis" and "anabin-Auszug
 (Universität Guelma, Status H+)" are in the Anlagen of **Elektroniker Job**
 (before the Abitur) and **Pflege** – not of the Elektroniker Ausbildung

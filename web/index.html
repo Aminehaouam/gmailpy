@@ -632,10 +632,10 @@ function reviewDialog(r) {
   const opts = (sel) => r.choices.map((c) => `<option value="${esc(c)}" ${c === sel ? "selected" : ""}>${c ? "Elektroniker für " + esc(c) : "Neutral (Elektroniker)"}</option>`).join("");
   dialog(`<h3>Check the specialties</h3><p>Every company gets the letter for its specialty. It is read from the job ad; unclear ones get the neutral letter. Change any you like.</p>
     <div class="row" style="margin-top:8px"><input type="text" id="rq" placeholder="Filter …" style="width:260px"><span class="muted small" id="rc"></span></div>
-    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Place</th><th>Letter</th>${r.sentences ? "<th>Company sentence</th>" : ""}</tr></thead><tbody id="rbody">
+    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Place</th><th>Letter</th>${r.check ? "<th>Check before sending</th>" : r.sentences ? "<th>Company sentence</th>" : ""}</tr></thead><tbody id="rbody">
     ${r.companies.map((c, i) => `<tr data-i="${i}"><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.ort)}</td>
-      <td><select data-email="${esc(c.email)}">${opts(c.fach)}</select>${c.fach !== c.detected ? ' <span class="pill ok">changed</span>' : ""}</td>${r.sentences ? `<td>${satzCell(c.satz)}</td>` : ""}</tr>`).join("")}
-    </tbody></table></div>
+      <td><select data-email="${esc(c.email)}">${opts(c.fach)}</select>${c.fach !== c.detected ? ' <span class="pill ok">changed</span>' : ""}</td>${r.check ? `<td>${checkCell(c.check)}</td>` : r.sentences ? `<td>${satzCell(c.satz)}</td>` : ""}</tr>`).join("")}
+    </tbody></table></div>${leftOut(r)}
     <div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Start with these letters</button></div>`, true);
   const filter = () => {
     const q = $("rq").value.toLowerCase(); let n = 0;
@@ -666,13 +666,32 @@ function satzCell(z) {
     ${!used && z.why ? `<div class="muted small">Why not: ${esc(z.why)}</div>` : ""}`;
 }
 
+function checkCell(k) {
+  if (!k) return "";
+  const link = /^https?:\/\//.test(k.quelle || "") ? `<a href="${esc(k.quelle)}" target="_blank" rel="noopener">${esc(k.quelle.replace(/^https?:\/\/(www\.)?/, "").slice(0, 50))}</a>` : esc(k.quelle || "");
+  return `<span class="pill ${k.prio === "C" ? "no" : "ok"}">${esc(k.prio)}${k.passung >= 0 ? " · " + k.passung : ""}</span>
+    ${k.stelle ? `<b>${esc(k.stelle)}</b>` : ""}
+    <div class="small">${esc(k.anrede)}</div>
+    ${k.satz ? `<div>„${esc(k.satz)}“ <span class="muted small">${k.aspekt_used ? "" : "(fallback, no aspect)"}</span></div>` : ""}
+    ${k.fakt ? `<div class="muted small">Fact: ${esc(k.fakt)}</div>` : ""}${k.quelle ? `<div class="small">Source: ${link}</div>` : ""}
+    <div class="small">Subject: ${esc(k.betreff)}</div><div class="small">To: ${esc(k.email)}</div>
+    ${k.pruefen ? `<div class="small" style="${k.pruefen_hits.length ? "color:var(--bad,#c0392b);font-weight:600" : ""}">Check: ${esc(k.pruefen)}</div>` : ""}`;
+}
+
+function leftOut(r) {
+  const list = (title, items, hint) => items && items.length ? `<details style="margin-top:8px"><summary>${title} (${items.length})</summary><p class="muted small">${hint}</p>
+    <ul class="small">${items.map((x) => `<li>${esc(x.name)}${x.why ? " - " + (/^https?:\/\//.test(x.why) ? `<a href="${esc(x.why)}" target="_blank" rel="noopener">${esc(x.why)}</a>` : esc(x.why)) : ""}</li>`).join("")}</ul></details>` : "";
+  return list("Not sent: priority D", r.d_list, "Fits badly (Zeitarbeit, no foreign applicants, Meister …). Never sent automatically.") +
+    list("Apply online", r.online, "No e-mail address. Use the link.");
+}
+
 function satzDialog(r) {
   const used = r.companies.filter((c) => c.satz && c.satz.used.startsWith("ja")).length;
   dialog(`<h3>Check the company sentences</h3><p>${fmt(used)} of ${fmt(r.companies.length)} letters get the company sentence from the Job Finder. Check each one against its source. All others get the neutral letter.</p>
     <div class="row" style="margin-top:8px"><input type="text" id="rq" placeholder="Filter …" style="width:260px"><span class="muted small" id="rc"></span></div>
-    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>Company sentence</th></tr></thead><tbody id="rbody">
-    ${r.companies.map((c) => `<tr><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${satzCell(c.satz)}</td></tr>`).join("")}
-    </tbody></table></div>
+    <div class="scroll" style="max-height:52vh"><table><thead><tr><th>Company</th><th>${r.check ? "Check before sending" : "Company sentence"}</th></tr></thead><tbody id="rbody">
+    ${r.companies.map((c) => `<tr><td class="c">${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${r.check ? checkCell(c.check) : satzCell(c.satz)}</td></tr>`).join("")}
+    </tbody></table></div>${leftOut(r)}
     <div class="actions"><button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes">Start with these letters</button></div>`, true);
   const filter = () => {
     const q = $("rq").value.toLowerCase(); let n = 0;

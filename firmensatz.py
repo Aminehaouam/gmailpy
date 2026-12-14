@@ -33,7 +33,15 @@ from typing import Any
 SATZ_COLUMNS = ("firma_offiziell", "firma_im_satz", "ansprechpartner", "email_bewerbung", "ad_email",
                 "bildet_aus", "berufe_ausbildung", "firmensatz", "firmensatz_kurz", "fakt_original",
                 "quelle_url", "sicherheit", "satz_status", "konkreter_aspekt", "aspekt_quelle_url",
-                "aspekt_sicherheit")
+                "aspekt_sicherheit", "aspekt_quelle", "aspekt_fakt", "anrede", "stellenbezeichnung",
+                "referenznummer", "ba_referenznummer")
+# Columns of the newer JobFinder lists (Elektroniker): which companies, which opening.
+# prioritaet A/B/C/D and passung 0-100; status is the USER's column (set = never send).
+FINDER_COLUMNS = ("prioritaet", "passung", "alle_stellen", "spricht_dagegen", "pruefen")
+PRUEFEN_WORDS = re.compile(r"führerschein|fuehrerschein|anerkennung|zab\b|berufserfahrung|schicht", re.I)
+JOB_DEFAULT_AUSBILDUNG = "Auszubildender zum Elektroniker (m/w/d)"
+NEUTRAL_ANREDE = "Sehr geehrte Damen und Herren,"
+_ANREDE = re.compile(r"^Sehr geehrte(?:r Herr| Frau)\s+\S.*,$|^Sehr geehrte Damen und Herren,$")
 MAX_WORDS, MAX_WORDS_KURZ = 35, 18
 SKIP = "überspringen:"
 ALREADY_APPLIED = "schon beworben (JobFinder)"
@@ -117,6 +125,33 @@ def stelle_of(title: str) -> str:
     if _GENDER.search(title):
         return _GENDER.sub(" (m/w/d)", title, count=1).strip()
     return f"{title} (m/w/d)"
+
+
+def anrede_of(text: str) -> str:
+    """The list's anrede column, used exactly as it is ("" = not usable,
+    e.g. a typo - then the neutral greeting).  Never a guessed gender."""
+    text = " ".join((text or "").split())
+    if text and not text.endswith(","):
+        text += ","
+    return text if _ANREDE.match(text) else ""
+
+
+def pruefen_hits(text: str) -> list[str]:
+    """Words of the pruefen note the user wants to see before sending
+    (Führerschein, Anerkennung/ZAB, Berufserfahrung, Schicht)."""
+    return list(dict.fromkeys(m.group(0).capitalize() for m in PRUEFEN_WORDS.finditer(text or "")))
+
+
+def reference_of(company: Any) -> tuple[str, str]:
+    """(Betreff suffix, sentence for the e-mail) from the company's own
+    Kennziffer, else the BA-Referenznummer.  ("", "") = none."""
+    own = " ".join((getattr(company, "referenznummer", "") or "").split())
+    ba = " ".join((getattr(company, "ba_referenznummer", "") or "").split())
+    if own:
+        return f" – Kennziffer {own}", f"Ich beziehe mich auf Ihre Stellenanzeige mit der Kennziffer {own}."
+    if ba:
+        return f" – Referenznummer {ba}", f"Ich beziehe mich auf Ihre Stellenanzeige mit der Referenznummer {ba}."
+    return "", ""
 
 
 def decide(company: Any) -> tuple[bool, str]:
@@ -205,7 +240,9 @@ def merge_side_file(rows: list[dict[str, str]], csv_path: Path) -> list[dict[str
         return rows
     by_domain: dict[str, dict[str, str]] = {}
     by_name: dict[str, dict[str, str]] = {}
-    for raw in csv.DictReader(io.StringIO(text), delimiter=";"):
+    reader = csv.DictReader(io.StringIO(text), delimiter=";")
+    columns = {(k or "").strip().lower() for k in (reader.fieldnames or [])} | {"satz_status"}
+    for raw in reader:
         side = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
         side.setdefault("satz_status", side.get("status", ""))
         if _domain(side.get("website", "")):
@@ -219,7 +256,56 @@ def merge_side_file(rows: list[dict[str, str]], csv_path: Path) -> list[dict[str
             side = by_name.get(_name(row.get("name", "")))
         row = dict(row)
         for key in SATZ_COLUMNS:
-            if not row.get(key):
+            if key in columns and not row.get(key):            # only what the side file has (anrede!)
                 row[key] = (side or {}).get(key, "")
         merged.append(row)
+    return merged
+
+
+# -- "<list>_stellen.csv": one row per opening (read only - never sent from) -------------------
+
+def stellen_file(csv_path: Path) -> Path | None:
+    csv_path = Path(csv_path)
+    stems = [csv_path.stem, re.sub(r"(_[A-Za-z]+)?_kuratiert$", "", csv_path.stem, flags=re.I)]
+    for stem in dict.fromkeys(stems):
+        candidate = csv_path.with_name(f"{stem}_stellen.csv")
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _url(text: str) -> str:
+    return re.sub(r"^[a-z]+://(www\.)?", "", (text or "").strip().lower()).rstrip("/")
+
+
+def merge_online_links(rows: list[dict[str, str]], csv_path: Path) -> list[dict[str, str]]:
+    """Adds "bewerbung_online" (the online form of the company's opening)
+    from <list>_stellen.csv: the row of the same ad_url, else the first row
+    of the same company that has a link."""
+    path = stellen_file(csv_path)
+    if path is None or not rows:
+        return rows
+    try:
+        text = path.read_bytes().decode("utf-8-sig", errors="replace")
+    except OSError:
+        return rows
+    delimiter = max(";,\t", key=text.split("\n", 1)[0].count)
+    by_url: dict[str, str] = {}
+    by_name: dict[str, str] = {}
+    for raw in csv.DictReader(io.StringIO(text), delimiter=delimiter):
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
+        link = row.get("bewerbung_online", "")
+        if not link:
+            continue
+        for key in ("ad_url", "url", "link"):
+            if _url(row.get(key, "")):
+                by_url.setdefault(_url(row[key]), link)
+        name = _name(row.get("name", "") or row.get("firma", ""))
+        if name:
+            by_name.setdefault(name, link)
+    merged = []
+    for row in rows:
+        link = by_url.get(_url(row.get("ad_url", ""))) if _url(row.get("ad_url", "")) else None
+        link = link or by_name.get(_name(row.get("name", "")), "")
+        merged.append({**row, "bewerbung_online": row.get("bewerbung_online") or link})
     return merged

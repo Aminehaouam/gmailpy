@@ -46,7 +46,8 @@ BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsp
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 # Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
-JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Ich bin ab sofort verfügbar.\n\n"
+JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. {referenz} {firmensatz_kurz} "
+            "Ich bin ab sofort verfügbar.\n\n"
             "Über eine Rückmeldung freue ich mich.\n\n"
             "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 
@@ -54,6 +55,29 @@ JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Ich
 def body_template(bereich: Any) -> str:
     """The e-mail text of a Bereich (BODY, or JOB_BODY for jobs)."""
     return JOB_BODY if getattr(bereich, "job_mode", False) else BODY
+
+
+def with_reference(body: str, company: Any, sentence: str | None = None) -> str:
+    """The Kennziffer / Referenznummer sentence once in the e-mail: at the
+    {referenz} placeholder, else at the end of the first paragraph after the
+    greeting.  Double spaces of empty placeholders are removed."""
+    from firmensatz import reference_of
+    sentence = reference_of(company)[1] if sentence is None else sentence
+    if "{referenz}" in body:
+        body = body.replace("{referenz}", sentence)
+    elif sentence and sentence not in body:
+        parts = body.split("\n\n")
+        if len(parts) > 1:
+            parts[1] = parts[1].rstrip() + " " + sentence
+            body = "\n\n".join(parts)
+    return "\n".join(re.sub(r" {2,}", " ", line).rstrip() for line in body.split("\n"))
+
+
+def mail_text(bereich: Any, company: Any, values: dict[str, str] | None = None) -> str:
+    """The finished e-mail text of one company."""
+    values = letter_values(bereich, company) if values is None else values
+    return with_reference(fill(body_template(bereich), {**values, "anrede": company.anrede}), company,
+                          values.get("referenz", ""))
 
 
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -691,6 +715,21 @@ def drop_aspekt(paragraph: str) -> str:
     return cut.replace("{konkreter_aspekt}", "")
 
 
+def aspekt_sentence(bereich: Any, company: Any) -> str:
+    """The finished sentence with {konkreter_aspekt} (or the fallback without
+    it), as the letter will have it - for checking before sending."""
+    template = next((p for p in bereich.paragraphs if "{konkreter_aspekt}" in p), "")
+    if not template:
+        return ""
+    values = letter_values(bereich, company)
+    if "konkreter Aspekt passt nicht" in (getattr(company, "satz_note", "") or ""):
+        values["konkreter_aspekt"] = ""                 # the page was too full: built without it
+    text = " ".join(fill(template if values["konkreter_aspekt"] else drop_aspekt(template), values).split())
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ])", text)
+    marker = values["konkreter_aspekt"] or None
+    return next((x for x in sentences if marker and marker in x), sentences[-1] if sentences else "")
+
+
 def letter_paragraphs(bereich: Bereich, company: Any, values: dict[str, str], satz: str = "") -> list[str]:
     """The filled paragraphs of the Anschreiben.  firma_im_satz (if valid)
     replaces "in Ihrer Einrichtung"; *satz* (the finder's firmensatz) becomes
@@ -734,11 +773,19 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
         values["fach"] = getattr(company, "fach", "") or ""
         values["titel"] = fill(bereich.titel, values)
     values["beruf"] = values["titel"]
+    from firmensatz import reference_of
+    initiative = getattr(company, "finder_list", False) and getattr(company, "priority", "") == "C"
+    values["betreff_zusatz"], values["referenz"] = ("", "") if initiative else reference_of(company)
     if getattr(bereich, "job_mode", False):
-        from firmensatz import aspekt_ok, stelle_of
-        values["stelle"] = stelle_of(getattr(company, "ad_title", ""))
+        from firmensatz import JOB_DEFAULT, aspekt_ok, stelle_of
+        title = " ".join((getattr(company, "stellenbezeichnung", "") or "").split())
+        if initiative:
+            values["stelle"] = JOB_DEFAULT                          # C: initiative application, no opening
+        elif title or getattr(company, "finder_list", False):
+            values["stelle"] = title or JOB_DEFAULT                 # the finder's clean title, as it is
+        else:
+            values["stelle"] = stelle_of(getattr(company, "ad_title", ""))
         values["konkreter_aspekt"] = aspekt_ok(company)
-        values["firmensatz_kurz"] = ""                              # Ausbildung sentences: not in job mails
     return values
 
 
@@ -837,7 +884,8 @@ def _build_application(bereich: Bereich, company: Any, today: date | None, satz:
     # only the date - never "Tébessa, " before it (the user's wish, 1.21.3; date_prefix is ignored)
     line(0, date_top, (today or date.today()).strftime("%d.%m.%Y"), align_right=True)
     y = 238.77
-    for text in _wrap(fill(bereich.subject, values).strip(), bold, bereich.subject_size, right - left):
+    for text in _wrap(fill(bereich.subject, values).strip() + values.get("betreff_zusatz", ""), bold,
+                      bereich.subject_size, right - left):
         line(left, y + 2.25, text, bold, bereich.subject_size)
         y += 17.04
     top = y + (293.63 - 238.77 - 2 * 17.04)

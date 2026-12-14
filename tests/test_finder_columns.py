@@ -1,0 +1,169 @@
+"""Newer JobFinder lists (1.22.0): prioritaet/passung/status, the anrede
+column, stellenbezeichnung, Kennziffer/Referenznummer, firma_offiziell,
+the address order and "online bewerben" from <list>_stellen.csv."""
+
+import io
+
+import pytest
+
+pytest.importorskip("reportlab")
+pytest.importorskip("pypdf")
+
+from bereiche import BereichStore, aspekt_sentence, build_application, fill, letter_values, mail_text  # noqa: E402
+from pflege_csv import (FINDER_D, ONLINE, STATUS_SET, CsvRunner, read_csv, select_companies,  # noqa: E402
+                        write_curated_csv, curate)
+from test_pflege_csv import _pdf, _png  # noqa: E402
+
+ASPEKT = "Ihre Mitarbeitenden regelmäßig in Schulungen zu neuer Gebäudetechnik weiterbilden"
+COLUMNS = ["name", "email", "email_bewerbung", "ad_email", "other_emails", "address", "website", "ad_title", "ad_url",
+           "prioritaet", "passung", "status", "anrede", "stellenbezeichnung", "referenznummer", "ba_referenznummer",
+           "firma_offiziell", "konkreter_aspekt", "aspekt_fakt", "aspekt_quelle", "pruefen", "spricht_dagegen",
+           "alle_stellen"]
+
+
+def row(**kw):
+    data = {k: "" for k in COLUMNS}
+    data.update(name="Elektro Muster GmbH", email="info@elektro-muster.de", address="Weg 1, 70173 Stuttgart",
+                website="https://elektro-muster.de", ad_title="Elektroniker (m/w/d) - Vollzeit",
+                ad_url="https://jobs.example/1", prioritaet="A", passung="90",
+                anrede="Sehr geehrte Frau Klein,", stellenbezeichnung="Elektroniker für Betriebstechnik (m/w/d)")
+    data.update(kw)
+    return data
+
+
+@pytest.fixture
+def job(tmp_path):
+    b = BereichStore(tmp_path / "data").get("elektroniker_job")
+    b.file("basis").write_bytes(_pdf(10))
+    b.file("unterschrift").write_bytes(_png())
+    return b
+
+
+def select(rows, b=None, reasons=None):
+    from pflege_csv import bereich_rules
+    return select_companies(rows, [], reasons if reasons is not None else {}, **bereich_rules(b))[0]
+
+
+# -- which companies ----------------------------------------------------------------
+
+def test_priority_order_d_status_and_empty_priority(job):
+    reasons = {}
+    rows = [row(name="B Firma", email="a@b-firma.de", prioritaet="B", passung="95"),
+            row(name="A Niedrig", email="a@a-niedrig.de", prioritaet="A", passung="70"),
+            row(name="A Hoch", email="a@a-hoch.de", prioritaet="A", passung="88"),
+            row(name="Alte Zeile", email="a@alt.de", prioritaet="", passung=""),
+            row(name="Zeitarbeit X", email="a@zeit.de", prioritaet="D", spricht_dagegen="Zeitarbeit"),
+            row(name="Schon Erledigt", email="a@erledigt.de", status="beworben 03.12.")]
+    chosen = select(rows, job, reasons)
+    assert [(c.name, c.priority) for c in chosen] == [("A Hoch", "A"), ("A Niedrig", "A"), ("B Firma", "B"),
+                                                     ("Alte Zeile", "C")]
+    assert reasons[4] == f"{FINDER_D}; Zeitarbeit" and reasons[5] == f"{STATUS_SET}: beworben 03.12."
+    assert chosen[0].reason == "JobFinder A, Passung 88" and "Initiativbewerbung" in chosen[3].reason
+
+
+def test_address_order_never_guesses(job):
+    first = select([row(email="info@m.de", email_bewerbung="jobs@m.de", ad_email="hr@m.de")], job)[0]
+    assert first.email == "jobs@m.de"
+    only_ad = select([row(email="", ad_email="hr@m.de", other_emails="chef@m.de")], job)[0]
+    assert only_ad.email == "hr@m.de"
+    assert select([row(email="", other_emails="chef@m.de")], job) == []          # never another address
+
+
+def test_no_address_but_online_form_goes_to_the_online_list(job, tmp_path):
+    main = tmp_path / "elektro-job.csv"
+    main.write_text(";".join(COLUMNS) + "\n" + ";".join(row(email="")[k] for k in COLUMNS) + "\n",
+                    encoding="utf-8-sig")
+    (tmp_path / "elektro-job_stellen.csv").write_text(
+        "name;ad_url;bewerbung_online\nElektro Muster GmbH;https://jobs.example/1;https://muster.de/apply\n",
+        encoding="utf-8-sig")
+    reasons = {}
+    assert select(read_csv(main), job, reasons) == []
+    assert reasons[0] == f"{ONLINE}: https://muster.de/apply"
+
+
+# -- the letter and the e-mail ---------------------------------------------------------
+
+def test_anrede_column_is_used_exactly_and_never_guessed(job):
+    c = select([row(anrede="Sehr geehrter Herr Özdemir,")], job)[0]
+    assert c.anrede == "Sehr geehrter Herr Özdemir," and c.line2 == "z. Hd. Herrn Özdemir" and c.anrede_fixed
+    neutral = select([row(anrede="", ansprechpartner="Frau Petra Klein")], job)[0]
+    assert neutral.anrede == "Sehr geehrte Damen und Herren," and neutral.line2 == "Personalabteilung"
+
+
+def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
+    c = select([row(referenznummer="E-2026-17", ba_referenznummer="10000-123", firma_offiziell="Elektro Muster GmbH & Co. KG",
+                    konkreter_aspekt=ASPEKT)], job)[0]
+    values = letter_values(job, c)
+    assert values["stelle"] == "Elektroniker für Betriebstechnik (m/w/d)" and c.name == "Elektro Muster GmbH & Co. KG"
+    subject = fill(job.mail_subject, values).strip() + values["betreff_zusatz"]
+    assert subject == "Bewerbung als Elektroniker für Betriebstechnik (m/w/d) – Kennziffer E-2026-17"
+    body = mail_text(job, c)
+    assert body.count("E-2026-17") == 1 and "Ihre Stellenanzeige mit der Kennziffer E-2026-17." in body
+    assert "10000-123" not in body and "  " not in body
+    from pypdf import PdfReader
+    text = " ".join(PdfReader(io.BytesIO(build_application(job, c))).pages[0].extract_text().split())
+    assert "Kennziffer E-2026-17" in text and "Sehr geehrte Frau Klein," in text and ASPEKT + "." in text
+
+
+def test_ba_number_empty_title_and_initiative(job):
+    c = select([row(stellenbezeichnung="", ba_referenznummer="10000-123")], job)[0]
+    values = letter_values(job, c)
+    assert values["stelle"] == "Elektroniker (m/w/d)" and values["betreff_zusatz"] == " – Referenznummer 10000-123"
+    assert "mit der Referenznummer 10000-123." in mail_text(job, c)
+    initiative = select([row(prioritaet="C", referenznummer="X1")], job)[0]
+    values = letter_values(job, initiative)
+    assert values["stelle"] == "Elektroniker (m/w/d)" and values["betreff_zusatz"] == ""
+    assert "X1" not in mail_text(job, initiative)
+
+
+def test_aspekt_sentence_and_fallback(job):
+    c = select([row(konkreter_aspekt=ASPEKT)], job)[0]
+    assert aspekt_sentence(job, c).endswith(f"sondern auch {ASPEKT}.")
+    plain = select([row(konkreter_aspekt="")], job)[0]
+    assert aspekt_sentence(job, plain) == "Deshalb möchte ich mein Wissen nun praktisch in Ihrem Unternehmen einsetzen."
+
+
+def test_review_shows_what_to_check(job):
+    import webapp
+    c = select([row(konkreter_aspekt=ASPEKT, aspekt_fakt="Schulungen jeden Monat", aspekt_quelle="https://m.de/team",
+                    pruefen="Führerschein Klasse B nötig", referenznummer="7")], job)[0]
+    shown = webapp.Controller._check(job, c)
+    assert shown["prio"] == "A" and shown["passung"] == 90 and shown["anrede"] == "Sehr geehrte Frau Klein,"
+    assert shown["betreff"].endswith("– Kennziffer 7") and shown["pruefen_hits"] == ["Führerschein"]
+    assert ASPEKT in shown["satz"] and shown["fakt"] and shown["quelle"] == "https://m.de/team"
+    assert "Führerschein" not in mail_text(job, c)
+
+
+def test_old_lists_keep_their_greeting_logic(tmp_path):
+    main = tmp_path / "liste.csv"
+    main.write_text("name;email;contact;address\nHeim A;info@heim-a.de;Frau Petra Klein;Weg 1, 70173 Stuttgart\n",
+                    encoding="utf-8-sig")
+    (tmp_path / "liste_firmensaetze.csv").write_text("name;firmensatz;status\nHeim A;Ein Satz.;ok\n",
+                                                     encoding="utf-8-sig")
+    c = select_companies(read_csv(main))[0][0]
+    assert not c.anrede_fixed and not c.finder_list and c.anrede == "Sehr geehrte Frau Klein,"
+
+
+def test_curated_finder_list_keeps_one_prioritaet_column(job, tmp_path):
+    rows = [row(), row(name="B GmbH", email="a@b.de", prioritaet="B")]
+    cur = curate(rows, bereich=job)
+    write_curated_csv(cur, tmp_path / "k.csv")
+    header = (tmp_path / "k.csv").read_text(encoding="utf-8-sig").split("\n", 1)[0].split(";")
+    assert header.count("prioritaet") == 1
+    again = select(read_csv(tmp_path / "k.csv"), job)
+    assert [(c.name, c.priority) for c in again] == [("Elektro Muster GmbH", "A"), ("B GmbH", "B")]
+
+
+def test_dry_run_keeps_the_list_anrede(gmail, db, config, backend, folder, job, tmp_path):
+    path = tmp_path / "elektro-job.csv"
+    path.write_text(";".join(COLUMNS) + "\n" + ";".join(row(anrede="")[k] for k in COLUMNS) + "\n",
+                    encoding="utf-8-sig")
+    config.data["bulk_delay_seconds"] = 0
+    runner = CsvRunner(gmail, db, config.data, path, job, priorities="ABCD")
+    runner.scan(folder)
+    runner.load_drafts()
+    while not runner.done:
+        runner.step(True)
+    item = runner.items[0]
+    assert item.state == "dry_run" and "Sehr geehrte Damen und Herren," in item.detail
+    assert backend.sent == [] and backend.created == []
