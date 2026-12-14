@@ -376,7 +376,12 @@ def test_update_check_and_start(web):
     c.updater = FakeUpdater()
     assert call("/api/update")["latest"] == "9.0.0"
     call("/api/update")
-    assert c.updater.checks == 1                        # asked GitHub once per session
+    assert c.updater.checks == 1                        # not again right away
+    call("/api/update?force=1")
+    assert c.updater.checks == 2                        # "Check again" asks now
+    c._update_checked -= 601
+    call("/api/update")
+    assert c.updater.checks == 3                        # and again after 10 minutes (app left open)
     assert call("/api/update", {})["ok"] and c.updater.started == 1
 
 

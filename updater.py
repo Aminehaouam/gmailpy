@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -30,7 +31,9 @@ def parse_version(text: str) -> tuple[int, ...]:
 def latest_version(timeout: float = 8.0) -> str | None:
     """The version on GitHub (None = no connection)."""
     try:
-        with urllib.request.urlopen(RAW + "config.py", timeout=timeout) as res:
+        # the query string gets past GitHub's few-minutes cache of the file
+        request = urllib.request.Request(RAW + f"config.py?t={int(time.time())}", headers={"Cache-Control": "no-cache"})
+        with urllib.request.urlopen(request, timeout=timeout) as res:
             text = res.read(200_000).decode("utf-8", "replace")
     except Exception as exc:                            # noqa: BLE001 - offline, blocked, ...
         log.info("Update check failed: %s", exc)

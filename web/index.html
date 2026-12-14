@@ -290,10 +290,12 @@ td.c { font-weight: 700; }
       <div class="label">Mode</div>
       <div class="value" id="sMode"><i class="dot warn"></i><span>Test run</span></div>
     </div>
-    <div class="side-card update" id="sUpdate" hidden>
+    <div class="side-card" id="sUpdate">
       <div class="label">Update</div>
-      <div class="value" id="sUpdateText"><i class="dot ok"></i><span></span></div>
-      <button class="link" id="sUpdateBtn">Update now</button>
+      <div class="value" id="sUpdateText"><i class="dot"></i><span>Checking …</span></div>
+      <button class="link" id="sUpdateBtn" hidden>Update now</button>
+      <button class="link" id="sUpdateCheck">Check again</button>
+      <div class="why" id="sUpdateWhy" hidden></div>
     </div>
     <div class="side-foot"><span id="ver"></span><button id="classic" title="The old window with all tools">Classic window</button></div>
   </div>
@@ -768,14 +770,19 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDialo
 
 /* ---------- update ---------- */
 let upd = null;
-async function checkUpdate() {
-  try { upd = await api("/api/update"); } catch (e) { return; }
-  if (!upd.available) return;
-  $("sUpdate").hidden = false;
-  $("sUpdateText").querySelector("span").textContent = "Version " + upd.latest + " is ready";
-  $("sUpdateBtn").hidden = !upd.can;
-  if (!upd.can) $("sUpdate").insertAdjacentHTML("beforeend", `<div class="why">${esc(upd.why)}</div>`);
+async function checkUpdate(force) {
+  const text = $("sUpdateText").querySelector("span"), dot = $("sUpdateText").querySelector("i");
+  if (force) text.textContent = "Checking …";
+  try { upd = await api("/api/update" + (force ? "?force=1" : "")); } catch (e) { text.textContent = "Could not check"; return; }
+  $("sUpdate").classList.toggle("update", !!upd.available);
+  dot.className = "dot " + (upd.available ? "warn" : upd.offline ? "" : "ok");
+  text.textContent = upd.offline ? "No connection to GitHub" : upd.available ? "Version " + upd.latest + " is ready"
+    : "Up to date (" + upd.current + ")";
+  $("sUpdateBtn").hidden = !(upd.available && upd.can);
+  $("sUpdateWhy").hidden = !(upd.available && !upd.can);
+  $("sUpdateWhy").textContent = upd.why || "";
 }
+$("sUpdateCheck").onclick = () => checkUpdate(true);
 $("sUpdateBtn").onclick = async () => {
   if (S && S.running) { toast("Stop the run first, then update.", "error"); return; }
   if (!(await confirmBox("Update to version " + upd.latest + "?",
@@ -787,6 +794,7 @@ $("sUpdateBtn").onclick = async () => {
 
 refresh();
 setTimeout(checkUpdate, 1500);
+setInterval(() => checkUpdate(false), 15 * 60 * 1000);
 setInterval(refresh, 1000);
 setInterval(() => api("/api/ping", {}).catch(() => {}), 30000);
 </script>

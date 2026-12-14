@@ -235,6 +235,7 @@ class Controller:
         self.updater = updater
         self._update_info: dict[str, Any] | None = None
         self._update_lock = threading.Lock()
+        self._update_checked = 0.0
         self.analysis: dict[str, Any] = {}
         self._analysis_id = 0
         self.notices: list[dict[str, Any]] = []
@@ -723,11 +724,14 @@ class Controller:
     # -- history -------------------------------------------------------------------
     # -- update ---------------------------------------------------------------
 
-    def update_check(self) -> dict[str, Any]:
-        """Asks GitHub once per session (the page calls it after loading)."""
+    def update_check(self, force: bool = False) -> dict[str, Any]:
+        """Asks GitHub at most every 10 minutes (the page asks after loading and
+        then every 15 minutes); force=True ("Check again") asks now."""
         with self._update_lock:
-            if self._update_info is None or self._update_info.get("offline"):
+            if force or self._update_info is None or self._update_info.get("offline") or \
+                    time.time() - self._update_checked > 600:
                 self._update_info = self.updater.check()
+                self._update_checked = time.time()
             return self._update_info
 
     def start_update(self) -> None:
@@ -909,7 +913,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/review": controller.review,
                 "/api/history": controller.history,
                 "/api/bounces": controller.bounces,
-                "/api/update": controller.update_check,
+                "/api/update": lambda: controller.update_check(query.get("force") == "1"),
                 "/api/bereich": lambda: controller.bereich_detail(query.get("key", "")),
             }
             self._dispatch(routes.get(url.path))
