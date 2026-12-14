@@ -63,7 +63,7 @@ def test_priority_order_d_status_and_empty_priority(job):
 
 def test_address_order_never_guesses(job):
     first = select([row(email="info@m.de", email_bewerbung="jobs@m.de", ad_email="hr@m.de")], job)[0]
-    assert first.email == "jobs@m.de"
+    assert first.email == "info@m.de"                   # email is already the best address (spec 2)
     only_ad = select([row(email="", ad_email="hr@m.de", other_emails="chef@m.de")], job)[0]
     assert only_ad.email == "hr@m.de"
     assert select([row(email="", other_emails="chef@m.de")], job) == []          # never another address
@@ -86,8 +86,10 @@ def test_no_address_but_online_form_goes_to_the_online_list(job, tmp_path):
 def test_anrede_column_is_used_exactly_and_never_guessed(job):
     c = select([row(anrede="Sehr geehrter Herr Özdemir,")], job)[0]
     assert c.anrede == "Sehr geehrter Herr Özdemir," and c.line2 == "z. Hd. Herrn Özdemir" and c.anrede_fixed
-    neutral = select([row(anrede="", ansprechpartner="Frau Petra Klein")], job)[0]
+    neutral = select([row(anrede="")], job)[0]
     assert neutral.anrede == "Sehr geehrte Damen und Herren," and neutral.line2 == "Personalabteilung"
+    named = select([row(anrede="Sehr geehrte Damen und Herren,", contact="Roland Müller (Geschäftsführung)")], job)[0]
+    assert named.anrede == "Sehr geehrte Damen und Herren," and named.line2 == "z. Hd. Roland Müller"   # no Herr
 
 
 def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
@@ -226,3 +228,72 @@ def test_clean_file_names(tmp_path, titel, firma, expected):
     from pflege_csv import Company, job_file_word, pdf_path
     c = Company(name=firma, email="a@b.de", priority="A")
     assert pdf_path(tmp_path, c, job_file_word(titel), kind="Bewerbung").name == expected
+
+
+
+# -- 1.23: the _stellen file, status in other lists, bounces, automatic aspects ------------------
+
+def _write(path, rows):
+    path.write_text(";".join(COLUMNS + ["beste_stelle"]) + "\n" +
+                    "".join(";".join(r.get(k, "") for k in COLUMNS + ["beste_stelle"]) + "\n" for r in rows),
+                    encoding="utf-8-sig")
+
+
+def test_stellen_file_sends_only_the_best_opening_and_marks_that_row(gmail, db, config, backend, folder, job,
+                                                                     tmp_path):
+    lists = tmp_path / "lists"
+    lists.mkdir()
+    path = lists / "elektro-job_stellen.csv"
+    _write(path, [row(ad_title="Zweite Stelle", beste_stelle=""), row(beste_stelle="ja"),
+                  row(ad_title="Dritte", beste_stelle="nein")])
+    rows = read_csv(path)
+    assert len(rows) == 1 and rows[0]["_line"] == "1"
+    config.data["bulk_delay_seconds"] = 0
+    runner = CsvRunner(gmail, db, config.data, path, job, priorities="ABCD")
+    runner.scan(folder)
+    runner.load_drafts()
+    while not runner.done:
+        runner.step(False)                                                  # fake Gmail only
+    assert len(backend.sent) == 1
+    import csv
+    marked = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8-sig")), delimiter=";"))
+    assert [bool(r["status"]) for r in marked] == [False, True, False]
+    assert "_line" not in path.read_text(encoding="utf-8-sig")
+
+
+def test_status_in_another_list_blocks_the_company(job, tmp_path):
+    lists = tmp_path / "lists"
+    lists.mkdir()
+    _write(lists / "elektro-ausbildung.csv", [row(email="azubi@elektro-muster.de", name="Andere Filiale",
+                                                  status="beworben 01.12.2026")])
+    _write(lists / "pflege_firmensaetze.csv", [row(name="Heim Zwei GmbH", email="x@heim2.de", status="ok")])
+    _write(lists / "elektro-job.csv", [row(), row(name="Heim Zwei GmbH", email="info@heim2.de")])
+    reasons = {}
+    chosen = select(read_csv(lists / "elektro-job.csv"), job, reasons)
+    assert [c.name for c in chosen] == ["Heim Zwei GmbH"]                    # sentence status: not a status
+    assert reasons[0].endswith("elektro-ausbildung.csv: beworben 01.12.2026")
+
+
+def test_bounce_never_goes_to_other_emails(gmail, db, config, backend, folder, job, tmp_path):
+    path = tmp_path / "elektro-job.csv"
+    _write(path, [row(other_emails="chef@elektro-muster.de")])
+    db.bounced = lambda: {"info@elektro-muster.de"}
+    config.data["bulk_delay_seconds"] = 0
+    runner = CsvRunner(gmail, db, config.data, path, job, priorities="ABCD")
+    runner.scan(folder)
+    runner.load_drafts()
+    while not runner.done:
+        runner.step(True)
+    item = runner.items[0]
+    assert item.state == "invalid" and "chef@elektro-muster.de" in item.detail and backend.created == []
+
+
+def test_automatic_aspekt_is_marked_and_later_status_means_no_firmensatz(job):
+    import webapp
+    from firmensatz import decide
+    c = select([row(konkreter_aspekt=ASPEKT, aspekt_fakt="automatisch aus den Texten (ohne Claude): Bahnstromanlagen 14×")],
+               job)[0]
+    assert c.aspekt_auto and webapp.Controller._check(job, c)["auto"]
+    assert ASPEKT in aspekt_sentence(job, c) and "Bahnstrom" not in mail_text(job, c)
+    later = select([row(firmensatz="Ein Satz.", firmensatz_kurz="Kurz.", satz_status="später: kein Key")], job)[0]
+    assert decide(later)[0] is False and "Kurz." not in mail_text(job, later)

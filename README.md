@@ -599,6 +599,19 @@ Stelle, Anrede, the finished aspect sentence with `aspekt_fakt` /
 Führerschein, Anerkennung/ZAB, Berufserfahrung or Schicht). `pruefen`,
 `spricht_dagegen`, `aspekt_fakt` and `aspekt_quelle` never go into a letter.
 
+**JobFinder lists, 1.23.** You can also run from `<list>_stellen.csv`: only its
+rows with `beste_stelle` = "ja" are sent (one per company); the status after
+sending goes into that row and, by name, into `<list>.csv`. Use either the
+main list or the `_stellen` file for one search. A status set in ANY of your
+lists (same folder and the folders of the lists the app knows; not the
+`_firmensaetze` files) blocks the company by same address, domain or name –
+listed in the review as "Status set in another list". Address: `email`, else
+`ad_email`; `other_emails` are never used automatically – after a bounce the
+run stops for that company and shows them. A neutral anrede with a known name
+gets "z. Hd. Roland Müller" (no Herr/Frau). An aspect whose `aspekt_fakt`
+starts with "automatisch aus den Texten (ohne Claude)" is marked in red in the
+review and in the run. `satz_status` "später: …" = letter without firmensatz.
+
 **Update card (1.21.2/1.21.3).** The update card is always shown, with
 "Check again"; the letter date has no "Tébessa, " any more.
 

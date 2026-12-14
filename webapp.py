@@ -36,7 +36,7 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (FINDER_D, ONLINE, aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+from pflege_csv import (FINDER_D, ONLINE, STATUS_ELSEWHERE, aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
                         select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
@@ -275,7 +275,15 @@ class Controller:
         saved = self.data.get("bereich_lists", {}).get(b.key, "") if b else ""
         if not saved and b is not None and b.name == self.data.get("bulk_bereich"):
             saved = self.data.get("pflege_csv", "")
+        self._remember_list_folders()
         return Path(saved) if saved and Path(saved).is_file() else None
+
+    def _remember_list_folders(self) -> None:
+        """A status set in any of the user's lists blocks the company (pflege_csv.LIST_FOLDERS)."""
+        import pflege_csv
+        for value in list(self.data.get("bereich_lists", {}).values()) + [self.data.get("pflege_csv", "")]:
+            if value and Path(value).parent.is_dir():
+                pflege_csv.LIST_FOLDERS.add(Path(value).parent)
 
     def priorities(self) -> list[str]:
         chosen = self.data.get("web_priorities")
@@ -545,7 +553,8 @@ class Controller:
         return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH),
                 "sentences": any(found(c) for c in companies if c.priority in prios) or finder,
                 "check": finder or b.job_mode,
-                "d_list": left_out(FINDER_D), "online": left_out(ONLINE)}
+                "d_list": left_out(FINDER_D), "online": left_out(ONLINE),
+                "status_elsewhere": left_out(STATUS_ELSEWHERE)}
 
     @staticmethod
     def _check(b, c) -> dict[str, Any]:
@@ -556,7 +565,7 @@ class Controller:
         return {"prio": c.priority, "passung": c.passung, "stelle": values.get("stelle", ""),
                 "anrede": c.anrede, "satz": aspekt_sentence(b, c) if b.job_mode else "",
                 "aspekt_used": bool(values.get("konkreter_aspekt")) if b.job_mode else False,
-                "fakt": c.aspekt_fakt, "quelle": c.aspekt_quelle or c.aspekt_quelle_url,
+                "fakt": c.aspekt_fakt, "auto": c.aspekt_auto and bool(values.get("konkreter_aspekt")), "quelle": c.aspekt_quelle or c.aspekt_quelle_url,
                 "betreff": fill(b.mail_subject, values).strip() + values.get("betreff_zusatz", ""),
                 "email": c.email, "pruefen": c.pruefen, "pruefen_hits": pruefen_hits(c.pruefen)}
 

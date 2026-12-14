@@ -142,7 +142,89 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     if result and "firma" in result[0] and "name" not in result[0]:
         result = [from_job_finder(row) for row in result]
     from firmensatz import merge_online_links, merge_side_file
-    return merge_online_links(merge_side_file(result, Path(path)), Path(path))
+    result = merge_online_links(merge_side_file(result, Path(path)), Path(path))
+    for line, row in enumerate(result):
+        row["_line"] = str(line)                    # its row in the file (status after sending)
+    best = [row for row in result if row.get("beste_stelle", "").strip().lower() == "ja"]
+    if best or Path(path).stem.lower().endswith("_stellen"):
+        result = best                               # <list>_stellen.csv: only the best opening per company
+    if result and is_finder_row(result[0]):
+        mark_status_elsewhere(result, Path(path))
+    return result
+
+
+# Folders of the user's lists (the app adds the folders of its saved lists):
+# a status set in any of these lists means "never send" (JobFinder lists).
+LIST_FOLDERS: set[Path] = set()
+_STATUS_CACHE: dict[tuple[str, float, int], list[tuple[str, str, list[str], str]]] = {}
+
+
+def _status_rows(path: Path) -> list[tuple[str, str, list[str], str]]:
+    """(line, name, addresses, status) of every row of *path* whose status is set."""
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime, st.st_size)
+        if key in _STATUS_CACHE:
+            return _STATUS_CACHE[key]
+        text = path.read_bytes().decode("utf-8-sig", errors="replace")
+    except OSError:
+        return []
+    delimiter = max(";,\t", key=text.split("\n", 1)[0].count)
+    found = []
+    for line, raw in enumerate(csv.DictReader(io.StringIO(text), delimiter=delimiter)):
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items() if isinstance(v, str)}
+        status = row.get("status", "")
+        if status:
+            addresses = [a for a in (_one_address(row.get(k, "")) for k in ("email", "ad_email", "email_bewerbung"))
+                         if a]
+            found.append((str(line), row.get("name", "") or row.get("firma", ""), addresses, status))
+    _STATUS_CACHE[key] = found
+    return found
+
+
+def _one_address(value: str) -> str:
+    for part in re.split(r"[\s,;|]+", value or ""):
+        part = part.strip().strip(".").lower().removeprefix("mailto:")
+        if EMAIL_RE.match(part):
+            return part
+    return ""
+
+
+def mark_status_elsewhere(rows: list[dict[str, str]], path: Path) -> None:
+    """Sets row["_status_elsewhere"] ("<file>: <status>") when the same
+    company (same address, same domain or same name) has a status in this
+    or another of the user's lists.  The sentence files (_firmensaetze) are
+    left out: their "status" is the sentence status."""
+    path = Path(path).resolve()
+    folders = {path.parent} | {Path(f).resolve() for f in LIST_FOLDERS if Path(f).is_dir()}
+    by_key: dict[str, str] = {}
+    for folder in folders:
+        for other in sorted(folder.glob("*.csv")):
+            if other.stem.lower().endswith("_firmensaetze"):
+                continue
+            for _line, name, addresses, status in _status_rows(other):
+                label = f"{other.name}: {status}"
+                for a in addresses:
+                    by_key.setdefault(f"@{a}", label)
+                    by_key.setdefault(f"d:{domain_key(a)}", label)
+                plain = name_key(name)
+                if plain and len(plain.split("|")[0].split()) >= 2:
+                    by_key.setdefault(f"n:{plain}", label)
+    if not by_key:
+        return
+    for row in rows:
+        if (row.get("status") or "").strip():
+            continue                                # its own status: handled in select_companies
+        keys = []
+        for a in (_one_address(row.get(k, "")) for k in ("email", "ad_email")):
+            if a:
+                keys += [f"@{a}", f"d:{domain_key(a)}"]
+        plain = name_key(row.get("name", ""))
+        if plain and len(plain.split("|")[0].split()) >= 2:
+            keys.append(f"n:{plain}")
+        hit = next((by_key[k] for k in keys if k in by_key), "")
+        if hit:
+            row["_status_elsewhere"] = hit
 
 
 def from_job_finder(row: dict[str, str]) -> dict[str, str]:
@@ -227,6 +309,13 @@ class Company:
     pruefen: str = ""           # notes for the user (never in the letter)
     spricht_dagegen: str = ""
     alle_stellen: str = ""
+    file_row: int = -1          # its data row in the list file (for the status after sending)
+    alternativen: str = ""      # other_emails of a JobFinder list: never sent to automatically
+
+    @property
+    def aspekt_auto(self) -> bool:
+        """The aspect was built by the finder app from keywords (not by Claude): always check it."""
+        return (self.aspekt_fakt or "").strip().lower().startswith("automatisch")
 
     @property
     def own_addresses(self) -> list[str]:
@@ -264,6 +353,7 @@ def _priority(row: dict[str, str], main_email: bool, core: re.Pattern = CORE_TYP
 
 FINDER_D = "D - passt schlecht (nicht automatisch senden, Liste für dich)"
 STATUS_SET = "Status in der Liste schon gesetzt"
+STATUS_ELSEWHERE = "Status in einer anderen Liste gesetzt (gleiche Adresse, Domain oder Name)"
 ONLINE = "online bewerben (keine E-Mail-Adresse)"
 DUPLICATE = "doppelt (gleiche Organisation: gleiche E-Mail-Domain oder gleicher Name - eine Bewerbung)"
 NO_TRAINING_LIST = "bildet nicht aus"
@@ -316,14 +406,9 @@ def is_finder_row(row: dict[str, str]) -> bool:
 
 
 def finder_address(row: dict[str, str]) -> str:
-    """Newer JobFinder lists: email_bewerbung, else email, else ad_email -
-    never a guessed or other address ("" = none)."""
-    for key in ("email_bewerbung", "email", "ad_email"):
-        for part in re.split(r"[\s,;|]+", row.get(key) or ""):
-            part = part.strip().strip(".").lower().removeprefix("mailto:")
-            if EMAIL_RE.match(part):
-                return part
-    return ""
+    """JobFinder lists: email (already the best application address), else
+    ad_email - never other_emails, never a guessed address ("" = none)."""
+    return _one_address(row.get("email", "")) or _one_address(row.get("ad_email", ""))
 
 
 def finder_anrede(row: dict[str, str], contact: str) -> tuple[str, str]:
@@ -335,6 +420,11 @@ def finder_anrede(row: dict[str, str], contact: str) -> tuple[str, str]:
     anrede = anrede_of(row.get("anrede", "")) or NEUTRAL_ANREDE
     m = re.match(r"^Sehr geehrte(r Herr| Frau)\s+(.+),$", anrede)
     if not m:
+        # a known name without a known gender ("Roland Müller (Geschäftsführung)"): the name, no Herr/Frau
+        plain = re.sub(r"\([^)]*\)", "", contact or "")
+        plain = " ".join(re.sub(r"^\s*(Herrn?|Frau|Hr\.|Fr\.)\s+", "", plain).split())
+        if re.fullmatch(r"(?:Dr\. )?[A-ZÄÖÜ][\w'-]+(?: [A-ZÄÖÜ][\w'.-]+){1,3}", plain) and len(plain) < 45:
+            return anrede, f"z. Hd. {plain}"
         return anrede, "Personalabteilung"
     name = m.group(2)
     listed = parse_person(contact)
@@ -386,6 +476,10 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             if (row.get("status") or "").strip():
                 skip(STATUS_SET, row)           # the user's own status: never send again
                 row_reasons[index] = f"{STATUS_SET}: {row['status'].strip()}"
+                continue
+            if row.get("_status_elsewhere"):
+                skip(STATUS_ELSEWHERE, row)
+                row_reasons[index] = f"{STATUS_ELSEWHERE}: {row['_status_elsewhere']}"
                 continue
             if (row.get("prioritaet") or "").strip().upper() == "D":
                 skip(FINDER_D, row)
@@ -456,6 +550,8 @@ def select_companies(rows: Iterable[dict[str, str]], sent: Iterable[str] = (),
             score=passung if finder and passung >= 0 else
             int(row.get("score") or 0) if (row.get("score") or "").lstrip("-").isdigit() else 0,
             finder_list=finder, passung=passung, anrede_fixed=fixed,
+            file_row=int(row["_line"]) if (row.get("_line") or "").isdigit() else index,
+            alternativen=" ".join(row.get("other_emails", "").split()) if finder else "",
             other_emails=[e for e in emails if e != chosen], row_index=index, fach=fach_of(row),
             ort=address.group(3) if address else "",
             firma_im_satz=valid_firma_im_satz(row.get("firma_im_satz", ""), town),
@@ -565,7 +661,7 @@ def write_workbook(curation: Curation, target: Path) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
-    original = list(curation.rows[0].keys()) if curation.rows else []
+    original = [k for k in curation.rows[0] if not k.startswith("_")] if curation.rows else []
     book = Workbook()
     chosen = book.active
     chosen.title = "Auswahl"
@@ -610,7 +706,7 @@ def write_workbook(curation: Curation, target: Path) -> None:
 def write_curated_csv(curation: Curation, target: Path) -> None:
     """The chosen companies in the original format (+ choice columns) -
     usable again as input for "Run from CSV"."""
-    original = list(curation.rows[0].keys()) if curation.rows else []
+    original = [k for k in curation.rows[0] if not k.startswith("_")] if curation.rows else []
     with open(target, "w", newline="", encoding="utf-8-sig") as fh:
         writer = csv.writer(fh, delimiter=";")
         own = "prioritaet" in original                  # JobFinder list: its prioritaet column stays
@@ -954,6 +1050,9 @@ class CsvRunner:
         assert company is not None and self.out_dir is not None
         # Bounced addresses ("Address not found"): never again; the next own address instead.
         bounced = self.db.bounced() if hasattr(self.db, "bounced") else set()
+        if company.email in bounced and company.finder_list:     # JobFinder: never another address by itself
+            return self._skip(item, INVALID, f"Adresse unzustellbar (kam zurück): {company.email}" + (
+                f" - andere Adressen zum Prüfen: {company.alternativen}" if company.alternativen else ""))
         if company.email in bounced:
             other = next((a for a in company.own_addresses if a not in bounced), "")
             if not other:
@@ -1010,7 +1109,7 @@ class CsvRunner:
             else (f"ohne Firmensatz: {company.satz_note}" if company.satz_status else "")
         if getattr(self.bereich, "job_mode", False):
             satz = "; ".join(x for x in (
-                "konkreter Aspekt verwendet" if company.satz_used == "aspekt" else
+                ("konkreter Aspekt verwendet" + (" (AUTOMATISCH - prüfen)" if company.aspekt_auto else "")) if company.satz_used == "aspekt" else
                 "ohne konkreten Aspekt" + (f" ({aspekt_note(company) or company.satz_note})"
                                            if company.konkreter_aspekt else ""),
                 company.satz_note if company.satz_used == "aspekt" else "") if x)
@@ -1048,9 +1147,9 @@ class CsvRunner:
             if company.finder_list:                     # JobFinder list: status "beworben <date>"
                 from datetime import date
                 value = f"beworben {date.today():%d.%m.%Y}"
-                problem = mark_sent_in_list(self.csv_path, company.row_index, company.raw_name, value)
-                original = self.csv_path.with_name(
-                    re.sub(r"(_[A-Za-z]+)?_kuratiert$", "", self.csv_path.stem, flags=re.I) + self.csv_path.suffix)
+                problem = mark_sent_in_list(self.csv_path, company.file_row, company.raw_name, value)
+                original = self.csv_path.with_name(re.sub(r"(_[A-Za-z]+)?_kuratiert$|_stellen$", "",
+                                                          self.csv_path.stem, flags=re.I) + self.csv_path.suffix)
                 if not problem and original != self.csv_path and original.is_file():
                     problem = mark_sent_in_list(original, -1, company.raw_name, value)     # your list too
                 if problem:

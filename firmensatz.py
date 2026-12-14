@@ -161,6 +161,8 @@ def decide(company: Any) -> tuple[bool, str]:
         return False, "Firmensatz noch nicht erstellt"
     if status.startswith(SKIP):
         return False, "JobFinder: " + status[len(SKIP):].strip()
+    if status.startswith("später"):
+        return False, "JobFinder: " + status                # not written yet - letter without firmensatz
     if status != "ok":
         return False, f"satz_status unbekannt: '{getattr(company, 'satz_status', '')}'"
     problem = sentence_problem(getattr(company, "firmensatz", ""), MAX_WORDS)

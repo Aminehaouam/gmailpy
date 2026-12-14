@@ -86,6 +86,13 @@ on Windows they run directly). Expected: all tests pass.
      real send, mark_sent_in_list writes "beworben <date>" into an empty
      `status` (atomic, BOM/; kept, name-checked; original of a _kuratiert
      copy by name).
+   - 1.23: read_csv adds row["_line"] (file row; status write-back via
+     Company.file_row), filters `beste_stelle` = "ja" (any "ja" or a *_stellen
+     file), mark_status_elsewhere (LIST_FOLDERS filled by webapp; skips
+     *_firmensaetze) -> STATUS_ELSEWHERE; finder_address = email > ad_email;
+     bounces of finder rows never fall back (Company.alternativen shown);
+     Company.aspekt_auto; decide(): "später" = no firmensatz. Keys starting
+     with "_" are never written to the curated CSV/workbook.
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 

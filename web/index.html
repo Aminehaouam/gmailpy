@@ -673,6 +673,7 @@ function checkCell(k) {
     ${k.stelle ? `<b>${esc(k.stelle)}</b>` : ""}
     <div class="small">${esc(k.anrede)}</div>
     ${k.satz ? `<div>„${esc(k.satz)}“ <span class="muted small">${k.aspekt_used ? "" : "(fallback, no aspect)"}</span></div>` : ""}
+    ${k.auto ? `<div class="small" style="color:var(--bad,#c0392b);font-weight:600">Aspect written automatically (keywords, not Claude) - check it</div>` : ""}
     ${k.fakt ? `<div class="muted small">Fact: ${esc(k.fakt)}</div>` : ""}${k.quelle ? `<div class="small">Source: ${link}</div>` : ""}
     <div class="small">Subject: ${esc(k.betreff)}</div><div class="small">To: ${esc(k.email)}</div>
     ${k.pruefen ? `<div class="small" style="${k.pruefen_hits.length ? "color:var(--bad,#c0392b);font-weight:600" : ""}">Check: ${esc(k.pruefen)}</div>` : ""}`;
@@ -682,7 +683,8 @@ function leftOut(r) {
   const list = (title, items, hint) => items && items.length ? `<details style="margin-top:8px"><summary>${title} (${items.length})</summary><p class="muted small">${hint}</p>
     <ul class="small">${items.map((x) => `<li>${esc(x.name)}${x.why ? " - " + (/^https?:\/\//.test(x.why) ? `<a href="${esc(x.why)}" target="_blank" rel="noopener">${esc(x.why)}</a>` : esc(x.why)) : ""}</li>`).join("")}</ul></details>` : "";
   return list("Not sent: priority D", r.d_list, "Fits badly (Zeitarbeit, no foreign applicants, Meister …). Never sent automatically.") +
-    list("Apply online", r.online, "No e-mail address. Use the link.");
+    list("Apply online", r.online, "No e-mail address. Use the link.") +
+    list("Status set in another list", r.status_elsewhere, "Same address, domain or name already has a status in one of your lists.");
 }
 
 function satzDialog(r) {
