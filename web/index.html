@@ -647,10 +647,12 @@ function reviewDialog(r) {
   $("dYes").onclick = async () => {
     const chosen = {};
     document.querySelectorAll("#rbody select").forEach((s) => chosen[s.dataset.email] = s.value);
+    const sendD = [...document.querySelectorAll(".dsend:checked")].map((x) => x.dataset.name);
     closeDialog();
     if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length)} companies get a real e-mail.`, "Start sending", true))) return;
-    post("/api/start", {specialties: chosen});
+    post("/api/start", {specialties: chosen, send_d: sendD});
   };
+  bindLeftOut();
 }
 
 function satzCell(z) {
@@ -676,14 +678,21 @@ function checkCell(k) {
     ${k.auto ? `<div class="small" style="color:var(--bad,#c0392b);font-weight:600">Aspect written automatically (keywords, not Claude) - check it</div>` : ""}
     ${k.fakt ? `<div class="muted small">Fact: ${esc(k.fakt)}</div>` : ""}${k.quelle ? `<div class="small">Source: ${link}</div>` : ""}
     <div class="small">Subject: ${esc(k.betreff)}</div><div class="small">To: ${esc(k.email)}</div>
+    ${k.hinweis ? `<div class="small muted">Note: ${esc(k.hinweis)}</div>` : ""}
     ${k.pruefen ? `<div class="small" style="${k.pruefen_hits.length ? "color:var(--bad,#c0392b);font-weight:600" : ""}">Check: ${esc(k.pruefen)}</div>` : ""}`;
 }
 
 function leftOut(r) {
   const list = (title, items, hint) => items && items.length ? `<details style="margin-top:8px"><summary>${title} (${items.length})</summary><p class="muted small">${hint}</p>
     <ul class="small">${items.map((x) => `<li>${esc(x.name)}${x.why ? " - " + (/^https?:\/\//.test(x.why) ? `<a href="${esc(x.why)}" target="_blank" rel="noopener">${esc(x.why)}</a>` : esc(x.why)) : ""}</li>`).join("")}</ul></details>` : "";
-  return list("Not sent: priority D", r.d_list, "Fits badly (Zeitarbeit, no foreign applicants, Meister …). Never sent automatically.") +
-    list("Apply online", r.online, "No e-mail address. Use the link.") +
+  const dItems = r.d_list || [];
+  const dList = dItems.length ? `<details style="margin-top:8px" open><summary>Priority D - you decide (${dItems.length})</summary><p class="muted small">Fits badly (Zeitarbeit, Meister, many years, C1 …). Never sent unless you tick it. Ticked ones are sent in this run (with the B rows).</p>
+    <ul class="small">${dItems.map((x) => `<li><label><input type="checkbox" class="dsend" data-name="${esc(x.name)}" ${x.approved ? "checked" : ""}> send anyway</label> - <b>${esc(x.name)}</b>${x.why ? " - " + esc(x.why) : ""}</li>`).join("")}</ul></details>` : "";
+  const postItems = r.post || [];
+  const postList = postItems.length ? `<details style="margin-top:8px"><summary>By post or phone - no e-mail (${postItems.length})</summary><p class="muted small">No e-mail and no online form. Make the letters as PDF for the post, or call.</p>
+    <ul class="small">${postItems.map((x) => `<li>${esc(x.name)}${x.why ? " - " + esc(x.why) : ""}</li>`).join("")}</ul>
+    <button class="btn" id="bPost">Make letters for post</button></details>` : "";
+  return dList + list("Apply online", r.online, "No e-mail address. Use the link.") + postList +
     list("Status set in another list", r.status_elsewhere, "Same address, domain or name already has a status in one of your lists.");
 }
 
@@ -702,10 +711,21 @@ function satzDialog(r) {
   };
   $("rq").oninput = filter; filter();
   $("dNo").onclick = closeDialog;
+  bindLeftOut();
   $("dYes").onclick = async () => {
+    const sendD = [...document.querySelectorAll(".dsend:checked")].map((x) => x.dataset.name);
     closeDialog();
-    if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length)} companies get a real e-mail.`, "Start sending", true))) return;
-    post("/api/start", {});
+    if (!S.dry_run && !(await confirmBox("Start sending?", `${fmt(r.companies.length + sendD.filter((n) => !(r.d_list || []).some((d) => d.approved && d.name === n)).length)} companies get a real e-mail.`, "Start sending", true))) return;
+    post("/api/start", {send_d: sendD});
+  };
+}
+
+function bindLeftOut() {
+  const b = $("bPost");
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try { const d = await api("/api/post_letters", {}); toast(`${d.count} letter(s) for post in ${d.folder}`, "ok"); }
+    catch (e) { /* shown */ } finally { b.disabled = false; }
   };
 }
 

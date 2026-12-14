@@ -325,7 +325,10 @@ class BereichStore:
         backup = info.with_name(f"bereich_job_v{version}.json")
         if not backup.exists():
             shutil.copyfile(info, backup)
-        if version >= 1:                                # 1.24: the user's new letter (no company aspect)
+        if version == 3:                                # 1.25: only the job title, the rest stays
+            data.update(paragraphs=[p.replace(JOB_TITLE_V3, "ausgeschriebene Stelle als {stelle} zu sein")
+                                    for p in data.get("paragraphs") or []], job_version=JOB_VERSION)
+        elif version >= 1:                              # 1.24: the user's new letter (no company aspect)
             data.update(paragraphs=list(JOB_PARAGRAPHS), job_version=JOB_VERSION, **JOB_LAYOUT)
         else:
             data.update(paragraphs=list(JOB_PARAGRAPHS), subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT,
@@ -1061,7 +1064,7 @@ JOB_PARAGRAPHS = [
     "mein Interesse an der deutschen Elektrotechnikbranche ist während meines Elektrotechnikstudiums gewachsen, "
     "als ich regelmäßig mit elektrischen Komponenten und Lösungen deutscher Hersteller in Berührung gekommen bin. "
     "Mit diesem Interesse, meinem elektrotechnischen Fachwissen und meiner hohen Motivation bin ich überzeugt, die "
-    "passende Verstärkung für Ihr Team und die von Ihnen ausgeschriebene Stelle als Elektroniker zu sein.",
+    "passende Verstärkung für Ihr Team und die von Ihnen ausgeschriebene Stelle als {stelle} zu sein.",
     "Ich kann Ihr Team von Anfang an bei Elektroinstallationen unterstützen, beispielsweise bei der Montage und dem "
     "Anschluss elektrischer Komponenten. Ich bin zeitlich flexibel, bereit, an wechselnden Einsatzorten zu arbeiten "
     "und bei Bedarf auch Nacht- und Wochenendschichten zu übernehmen. Dabei kann ich meine Kollegen bei hohem "
@@ -1078,7 +1081,9 @@ JOB_PARAGRAPHS = [
     "Umzug nach Deutschland kümmere ich mich selbst.",
     "Ich freue mich auf die Möglichkeit eines Online-Vorstellungsgesprächs.",
 ]
-JOB_VERSION = 3              # 2: Anlagen as a list of dashes again (1.21.1); 3: new letter, no aspect (1.24)
+JOB_VERSION = 4              # 2: Anlagen as a list of dashes again (1.21.1); 3: new letter, no aspect (1.24)
+#                              4: the job title ({stelle}) in the letter text (1.25)
+JOB_TITLE_V3 = "ausgeschriebene Stelle als Elektroniker zu sein"
 # the long job letter: a little higher on the page; Anlagen as a list (one line only if it does not fit)
 JOB_LAYOUT = {"anlagen_inline": False, "shift": 36.0, "gap": 8.0}
 

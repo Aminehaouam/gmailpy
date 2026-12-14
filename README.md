@@ -606,6 +606,16 @@ saved text is replaced once when the update starts (the old one is kept as
 in the letter, and the e-mail has no company sentence. (If you put
 `{konkreter_aspekt}` back into your own text in *Bereiche*, it is used again.)
 
+**JobFinder lists, 1.25.** The letter uses `stellenbezeichnung` in the text
+("… die von Ihnen ausgeschriebene Stelle als <Stelle> zu sein"). Rows without an
+e-mail and without an online form are listed as *By post or phone* (address and
+phone); *Make letters for post* builds their PDFs (nothing is e-mailed). D rows
+are listed with *send anyway*: ticked ones are remembered and sent with the B rows.
+After a bounce, the best `other_emails` address is used (the contact's name first,
+then bewerb/karriere/personal). Never to arbeitsagentur.de addresses. After a real
+send: `status` = "beworben" and `status_date` = today (YYYY-MM-DD). A ";" inside a
+text cell that was not quoted no longer shifts the columns.
+
 **JobFinder lists, 1.23.** You can also run from `<list>_stellen.csv`: only its
 rows with `beste_stelle` = "ja" are sent (one per company); the status after
 sending goes into that row and, by name, into `<list>.csv`. Use either the

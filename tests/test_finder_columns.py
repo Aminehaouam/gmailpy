@@ -18,7 +18,7 @@ ASPEKT = "Ihre Mitarbeitenden regelmäßig in Schulungen zu neuer Gebäudetechni
 COLUMNS = ["name", "email", "email_bewerbung", "ad_email", "other_emails", "address", "website", "ad_title", "ad_url",
            "prioritaet", "passung", "status", "anrede", "stellenbezeichnung", "referenznummer", "ba_referenznummer",
            "firma_offiziell", "konkreter_aspekt", "aspekt_fakt", "aspekt_quelle", "pruefen", "spricht_dagegen",
-           "alle_stellen"]
+           "alle_stellen", "contact", "phone", "notes"]
 
 
 def row(**kw):
@@ -201,7 +201,8 @@ def test_real_send_marks_the_list_and_the_next_run_skips_it(gmail, db, config, b
         runner.step(False)                                                  # fake Gmail only
     assert runner.items[0].state == "sent" and len(backend.sent) == 1
     rows = read_csv(path)
-    assert rows[0]["status"] == f"beworben {date.today():%d.%m.%Y}" and rows[0]["spricht_dagegen"] == "Notiz bleibt"
+    assert rows[0]["status"] == "beworben" and rows[0]["status_date"] == f"{date.today():%Y-%m-%d}"
+    assert rows[0]["spricht_dagegen"] == "Notiz bleibt"
     reasons = {}
     assert select(rows, job, reasons) == [] and reasons[0].startswith(STATUS_SET)
 
@@ -272,9 +273,9 @@ def test_status_in_another_list_blocks_the_company(job, tmp_path):
     assert reasons[0].endswith("elektro-ausbildung.csv: beworben 01.12.2026")
 
 
-def test_bounce_never_goes_to_other_emails(gmail, db, config, backend, folder, job, tmp_path):
+def test_after_a_bounce_the_best_other_email_is_used(gmail, db, config, backend, folder, job, tmp_path):
     path = tmp_path / "elektro-job.csv"
-    _write(path, [row(other_emails="chef@elektro-muster.de")])
+    _write(path, [row(other_emails="info@blitz.de zytur@blitz.de bewerbung@blitz.de", contact="Frau Anja Zytur (HR)")])
     db.bounced = lambda: {"info@elektro-muster.de"}
     config.data["bulk_delay_seconds"] = 0
     runner = CsvRunner(gmail, db, config.data, path, job, priorities="ABCD")
@@ -283,7 +284,66 @@ def test_bounce_never_goes_to_other_emails(gmail, db, config, backend, folder, j
     while not runner.done:
         runner.step(True)
     item = runner.items[0]
-    assert item.state == "invalid" and "chef@elektro-muster.de" in item.detail and backend.created == []
+    assert item.recipient == "zytur@blitz.de" and item.state != "invalid"       # the contact's own address first
+    assert backend.sent == []                                                     # dry run
+
+
+def test_next_address_order_and_nothing_left():
+    from pflege_csv import Company, next_address
+    c = Company(name="X", email="a@x.de", priority="A", alternativen="info@x.de karriere@x.de jobs@arbeitsagentur.de")
+    assert next_address(c, {"a@x.de"}) == "karriere@x.de"            # bewerb/karriere/personal before info
+    assert next_address(c, {"a@x.de", "karriere@x.de", "info@x.de"}) == ""   # never the Arbeitsagentur
+    assert next_address(Company(name="X", email="a@x.de", priority="A"), {"a@x.de"}) == ""
+
+
+def test_overflow_semicolon_stays_in_notes_and_status_stays_empty(job, tmp_path):
+    path = tmp_path / "elektro-job.csv"
+    path.write_text("prioritaet;passung;name;email;anrede;address;notes;status\n"
+                    "A;80;Avanti GmbH;bewerbung@avanti.jobs;Guten Tag Petra Reinholz,;70839 Gerlingen;"
+                    "Zeitarbeit (laut Anzeige); same email as: X;\n", encoding="utf-8-sig")
+    rows = read_csv(path)
+    assert rows[0]["notes"] == "Zeitarbeit (laut Anzeige); same email as: X" and rows[0]["status"] == ""
+    c = select(rows, job)[0]
+    assert c.city == "70839 Gerlingen" and c.street == "" and c.anrede == "Guten Tag Petra Reinholz,"
+
+
+def test_no_email_goes_to_post_never_dropped_and_arbeitsagentur_never(job, tmp_path):
+    from pflege_csv import POST, post_letters
+    reasons, post = {}, []
+    rows = [row(name="Gross GmbH", email="", address="Schuckertstr. 17, 71254 Ditzingen"),
+            row(name="ZAV Fall GmbH", email="zav@arbeitsagentur.de", address="70173 Stuttgart")]
+    for r in rows:
+        r["phone"] = "0711 123"
+    from pflege_csv import bereich_rules
+    chosen, _ = select_companies(rows, [], reasons, post=post, **bereich_rules(job))
+    assert chosen == [] and [c.name for c in post] == ["Gross GmbH", "ZAV Fall GmbH"]
+    assert reasons[0].startswith(POST) and "Ditzingen" in reasons[0] and "Tel. 0711 123" in reasons[0]
+    path = tmp_path / "liste.csv"
+    _write(path, rows)
+    made = post_letters(path, job, tmp_path / "post")
+    assert len(made) == 2 and all(p.read_bytes().startswith(b"%PDF") for p in made)
+
+
+def test_approved_d_is_sent_with_b(job):
+    rows = [row(name="Vonovia Recruiting DE", prioritaet="D", spricht_dagegen="Name klingt nach Zeitarbeit")]
+    reasons = {}
+    assert select(rows, job, reasons) == [] and reasons[0].startswith(FINDER_D)
+    from pflege_csv import bereich_rules
+    c = select_companies(rows, [], {}, allow_d=["Vonovia Recruiting DE"], **bereich_rules(job))[0][0]
+    assert c.priority == "B" and "freigegeben" in c.reason
+
+
+def test_job_title_is_in_the_letter_text(job):
+    from bereiche import letter_values
+    c = select([row(stellenbezeichnung="Elektroniker im Schaltschrankbau (m/w/d)")], job)[0]
+    text = " ".join(PdfReader_text(build_application(job, c)).split())
+    assert "ausgeschriebene Stelle als Elektroniker im Schaltschrankbau (m/w/d) zu sein" in text
+    assert letter_values(job, c)["stelle"] == "Elektroniker im Schaltschrankbau (m/w/d)"
+
+
+def PdfReader_text(data):
+    from pypdf import PdfReader
+    return PdfReader(io.BytesIO(data)).pages[0].extract_text()
 
 
 def test_automatic_aspekt_is_marked_and_later_status_means_no_firmensatz(job):

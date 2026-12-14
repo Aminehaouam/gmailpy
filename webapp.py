@@ -14,6 +14,7 @@ between e-mails apply.  File dialogs belong to the app window (or a hidden Tk ro
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import queue
@@ -36,7 +37,7 @@ from bulk_runner import STATE_TEXT
 from config import APP_NAME, APP_VERSION, Config
 from gmail_client import (CredentialsFileError, GmailAuthError, GmailClient, install_client_secret_file,
                           revoke_token)
-from pflege_csv import (FINDER_D, ONLINE, STATUS_ELSEWHERE, aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
+from pflege_csv import (FINDER_D, ONLINE, POST, STATUS_ELSEWHERE, post_letters, aspekt_note, satz_review, PRIORITIES, Company, CsvRunner, bereich_rules, contact_warnings, curate, read_csv,
                         select_companies, write_curated_csv, write_workbook)
 from secure_storage import TokenStore
 
@@ -538,7 +539,7 @@ class Controller:
         saved = self._saved_specialties(b)
         rows_in, reasons = read_csv(path), {}
         companies, _ = select_companies(rows_in, self.bereiche.sent_list(), reasons, **bereich_rules(b),
-                                        one_per_org=self.one_per_org)
+                                        one_per_org=self.one_per_org, allow_d=self._approved_d(b))
         prios = set(self.priorities())
         finder = any(c.finder_list for c in companies)
         rows = [{"email": c.email, "name": c.name, "ort": c.ort or c.city, "detected": c.fach,
@@ -550,11 +551,41 @@ class Controller:
         def left_out(prefix: str) -> list[dict[str, str]]:
             return [{"name": rows_in[i].get("name", "?"), "why": why[len(prefix):].strip(" :;")}
                     for i, why in sorted(reasons.items()) if why.startswith(prefix)]
+        finder = finder or any(why.startswith((FINDER_D, POST, ONLINE)) for why in reasons.values())
         return {"needed": b.specialty_mode == "elektro", "companies": rows, "choices": [""] + list(ELEKTRO_FACH),
                 "sentences": any(found(c) for c in companies if c.priority in prios) or finder,
                 "check": finder or b.job_mode,
-                "d_list": left_out(FINDER_D), "online": left_out(ONLINE),
+                "d_list": left_out(FINDER_D) + [{"name": c.raw_name or c.name, "why": c.spricht_dagegen,
+                                                 "approved": True} for c in companies if "freigegeben" in c.reason],
+                "online": left_out(ONLINE), "post": left_out(POST),
                 "status_elsewhere": left_out(STATUS_ELSEWHERE)}
+
+    # D rows the user approved (JobFinder lists), per Bereich
+    def _approved_d(self, b) -> list[str]:
+        try:
+            return list(json.loads((b.path / "d_freigabe.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _save_approved_d(self, b, names: list[str]) -> None:
+        try:
+            (b.path / "d_freigabe.json").write_text(json.dumps(sorted({str(n) for n in names if n}),
+                                                               ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+    def make_post_letters(self) -> dict[str, Any]:
+        """PDFs for the companies without e-mail (by post) - nothing is e-mailed."""
+        path, b = self.list_path(), self.bereich()
+        if path is None or b is None:
+            raise UserError("Choose the list and what you apply as first.")
+        if not b.ready:
+            raise UserError(f"Bereich '{b.name}' is not set up yet (tab Bereiche).")
+        out = Path(self.config.watch_folder) / "post_letters" / b.file_word
+        made = post_letters(path, b, out)
+        if made:
+            self.open_path(out)
+        return {"ok": True, "count": len(made), "folder": str(out)}
 
     @staticmethod
     def _check(b, c) -> dict[str, Any]:
@@ -567,7 +598,8 @@ class Controller:
                 "aspekt_used": bool(values.get("konkreter_aspekt")) if b.job_mode else False,
                 "fakt": c.aspekt_fakt, "auto": c.aspekt_auto and bool(values.get("konkreter_aspekt")), "quelle": c.aspekt_quelle or c.aspekt_quelle_url,
                 "betreff": fill(b.mail_subject, values).strip() + values.get("betreff_zusatz", ""),
-                "email": c.email, "pruefen": c.pruefen, "pruefen_hits": pruefen_hits(c.pruefen)}
+                "email": c.email, "pruefen": c.pruefen, "pruefen_hits": pruefen_hits(c.pruefen),
+                "hinweis": c.notes if re.search(r"arbeitsagentur|zav|different e-mail", c.notes or "", re.I) else ""}
 
     @staticmethod
     def _satz(c, job: bool = False) -> dict[str, str]:
@@ -616,10 +648,13 @@ class Controller:
             if not isinstance(body.get("specialties"), dict):
                 raise UserError("Check the specialties first.")
             overrides = self._save_specialties(b, self.review()["companies"], body["specialties"])
+        if isinstance(body.get("send_d"), list):
+            self._save_approved_d(b, body["send_d"])
         folder = Path(self.config.watch_folder)
         folder.mkdir(parents=True, exist_ok=True)
         runner = CsvRunner(self.gmail, self.db, self.data, path, b, self.priorities(),
-                           sent=self.bereiche.sent_list(), fach_overrides=overrides, one_per_org=self.one_per_org)
+                           sent=self.bereiche.sent_list(), fach_overrides=overrides, one_per_org=self.one_per_org,
+                           allow_d=self._approved_d(b))
 
         def auth_problem() -> None:
             self.gmail, self.gmail_state = None, "expired"
@@ -985,6 +1020,7 @@ def make_server(controller: Controller, port: int = 0) -> tuple[ThreadingHTTPSer
                 "/api/really": lambda: c.set_really(bool(body.get("on"))),
                 "/api/curate": c.curate_list,
                 "/api/start": lambda: c.start(body),
+                "/api/post_letters": c.make_post_letters,
                 "/api/pause": c.pause,
                 "/api/stop": c.stop,
                 "/api/report": c.save_report,

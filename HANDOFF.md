@@ -97,6 +97,15 @@ on Windows they run directly). Expected: all tests pass.
      is replaced once, backup bereich_job_v<n>.json). Company aspect given up: {konkreter_aspekt}
      is only used if an own text still contains it (uses_aspekt); no firmensatz_kurz in JOB_BODY.
      CV (Führerschein Klasse B, H+ next to the university) is the user's own PDF - not in git.
+   - 1.25: JobFinder rules (user's spec, Dec 2026): read_csv/dict_rows fix rows with an unquoted ";"
+     (fix_overflow: extra cells back into notes); "Guten Tag <Name>," anrede accepted exactly;
+     address "70173 Stuttgart" (no street) parsed; arbeitsagentur.de never a recipient (usable);
+     no e-mail + no online form -> POST list (address/phone) + "Make letters for post"
+     (post_letters, no e-mail); D rows approved per Bereich (d_freigabe.json, sent with the B
+     rows); after a bounce next_address() takes other_emails (contact name > bewerb/karriere/
+     personal/job > rest); status "beworben" + status_date YYYY-MM-DD (column added if missing);
+     {stelle} in the job letter text (job_version 4); notes about Arbeitsagentur/ZAV or a
+     different e-mail shown in the check column.
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 

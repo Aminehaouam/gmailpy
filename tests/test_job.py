@@ -114,7 +114,7 @@ def test_1_21_job_bereich_gets_the_new_letter_and_keeps_a_backup(tmp_path):
         "job_mode": True, "job_version": 1, "anlagen_inline": True, "anlagen": ["Lebenslauf"], "anlagen_rev": 2}),
         encoding="utf-8")
     b = BereichStore(tmp_path / "data").get("elektroniker_job")
-    assert not b.anlagen_inline and b.paragraphs == JOB_PARAGRAPHS and b.job_version == 3
+    assert not b.anlagen_inline and b.paragraphs == JOB_PARAGRAPHS and b.job_version == 4
     assert json.loads((folder / "bereich_job_v1.json").read_text(encoding="utf-8"))["paragraphs"] == ["selbst geändert"]
     b.paragraphs = ["von Hand geändert"]
     b.save()
