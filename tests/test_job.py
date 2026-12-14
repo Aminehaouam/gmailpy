@@ -69,46 +69,43 @@ def test_aspekt_rules():
         assert aspekt_ok(company(konkreter_aspekt=bad)) == ""
 
 
-def test_job_letter_with_and_without_the_aspekt(job):
-    with_it = letter_text(job, company(konkreter_aspekt=ASPEKT, ad_title="Elektroniker (m/w/d) - Vollzeit"))
-    assert ("in Ihrem Unternehmen einsetzen, da Sie nicht nur hochwertige Technik anbieten, sondern auch "
-            + ASPEKT + ".") in with_it
-    assert "Bewerbung als Elektroniker (m/w/d)" in with_it and "Sehr geehrter Herr Schmidt, mein Interesse" in with_it
-    without = letter_text(job, company())
-    assert "praktisch in Ihrem Unternehmen einsetzen. Ich kann Ihr Team" in without
-    assert "nicht nur" not in without and "{" not in without and "sondern auch {" not in without
-    for text in (with_it, without):
-        assert "Anabin-Datenbank mit H+" in text and "Online-Vorstellungsgesprächs" in text
-        assert "Ausbildungsplatz" not in text and "Mit freundlichen Grüßen" in text
-        assert ("Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Bachelorzeugnis – anabin-Auszug (Universität Guelma, "
-                "Status H+) – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse") in text      # list of dashes
+def test_job_letter_is_the_users_text_without_a_company_aspekt(job):
+    c = company(konkreter_aspekt=ASPEKT, ad_title="Elektroniker (m/w/d) - Vollzeit")
+    text = letter_text(job, c)                       # 1.24: the finder's aspect is never used
+    assert ASPEKT not in text and "sondern auch" not in text and "{" not in text and c.satz_used == ""
+    assert "Bewerbung als Elektroniker (m/w/d)" in text
+    assert "Sehr geehrter Herr Schmidt, mein Interesse an der deutschen Elektrotechnikbranche" in text
+    assert "Anabin-Datenbank mit H+ als anerkannte Hochschule eingestuft" in text
+    assert "bereite mich auf den Führerschein vor" in text and "Online-Vorstellungsgesprächs" in text
+    assert "Ausbildungsplatz" not in text and "Mit freundlichen Grüßen" in text
+    assert ("Anlagen – Lebenslauf – ÖSD-Zertifikat B2 – Bachelorzeugnis – anabin-Auszug (Universität Guelma, "
+            "Status H+) – Abiturzeugnis mit Notenübersicht – Praktikumszeugnisse") in text      # list of dashes
+    assert letter_values(job, c)["konkreter_aspekt"] == ""
 
 
-def test_the_firmensatz_is_not_in_the_job_letter_but_kurz_is_in_the_mail(job):
+def test_an_own_text_with_the_placeholder_still_uses_the_aspekt(job):
+    job.paragraphs = ["mein Interesse gilt Ihnen, da Sie nicht nur Technik anbieten, sondern auch {konkreter_aspekt}."]
+    assert ASPEKT + "." in letter_text(job, company(konkreter_aspekt=ASPEKT))
+    assert "mein Interesse gilt Ihnen." in letter_text(job, company())
+
+
+def test_no_company_sentence_in_the_job_letter_or_mail(job):
     c = company(firmensatz="Mich spricht an, dass Sie Schaltanlagen für Stadtwerke bauen und warten.",
                 firmensatz_kurz="Ihre Schaltanlagen sprechen mich an.", satz_status="ok", sicherheit="hoch")
     text = letter_text(job, c)
     assert "Schaltanlagen" not in text and c.satz_used == ""
-    body = mail_text(job, c)                # 1.22.0: firmensatz_kurz goes into the e-mail (user's spec)
-    assert "Elektroniker (m/w/d). Ihre Schaltanlagen sprechen mich an. Ich bin ab sofort verfügbar." in body
+    body = mail_text(job, c)                # 1.24: no company aspect in the e-mail either
+    assert "Schaltanlagen" not in body and "Elektroniker (m/w/d). Ich bin ab sofort verfügbar." in body
 
 
 def test_longest_case_still_fits_on_one_page(job):
     c = company(name=LONG, line2="z. Hd. Herrn Dr. Klaus-Peter Schmidt | Personalabteilung",
-                street="Sehr lange Industriestraße 123", konkreter_aspekt=" ".join(["Schaltanlagen"] * 22),
-                ad_title="Elektroniker für Energie- und Gebäudetechnik (m/w/d)")
+                street="Sehr lange Industriestraße 123", ad_title="Elektroniker für Energie- und Gebäudetechnik (m/w/d)")
     text = letter_text(job, c)
-    assert "Schaltanlagen Schaltanlagen" in text and c.satz_used == "aspekt"
-    assert "Anlagen Lebenslauf, ÖSD" in text and c.satz_note == "Anlagen in einer Zeile (Platz)"   # only then
+    assert "Online-Vorstellungsgesprächs" in text and "Anlagen – Lebenslauf" in text and c.satz_note == ""
 
 
-def test_normal_case_keeps_the_list_and_the_aspekt(job):
-    c = company(konkreter_aspekt=ASPEKT, line2="z. Hd. Herrn Klaus Schmidt", ad_title="Elektroniker (m/w/d)")
-    text = letter_text(job, c)
-    assert ASPEKT in text and "Anlagen – Lebenslauf" in text and c.satz_used == "aspekt" and c.satz_note == ""
-
-
-def test_1_21_0_job_bereich_gets_the_list_back_and_keeps_its_text(tmp_path):
+def test_1_21_job_bereich_gets_the_new_letter_and_keeps_a_backup(tmp_path):
     folder = tmp_path / "data" / "bereiche" / "elektroniker_job"
     folder.mkdir(parents=True)
     (folder / "bereich.json").write_text(json.dumps({
@@ -117,7 +114,11 @@ def test_1_21_0_job_bereich_gets_the_list_back_and_keeps_its_text(tmp_path):
         "job_mode": True, "job_version": 1, "anlagen_inline": True, "anlagen": ["Lebenslauf"], "anlagen_rev": 2}),
         encoding="utf-8")
     b = BereichStore(tmp_path / "data").get("elektroniker_job")
-    assert not b.anlagen_inline and b.paragraphs == ["selbst geändert"] and b.job_version == 2
+    assert not b.anlagen_inline and b.paragraphs == JOB_PARAGRAPHS and b.job_version == 3
+    assert json.loads((folder / "bereich_job_v1.json").read_text(encoding="utf-8"))["paragraphs"] == ["selbst geändert"]
+    b.paragraphs = ["von Hand geändert"]
+    b.save()
+    assert BereichStore(tmp_path / "data").get("elektroniker_job").paragraphs == ["von Hand geändert"]
 
 
 def test_job_mail_has_no_ausbildung_wording(job):

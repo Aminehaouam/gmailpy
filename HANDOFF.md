@@ -93,6 +93,10 @@ on Windows they run directly). Expected: all tests pass.
      bounces of finder rows never fall back (Company.alternativen shown);
      Company.aspekt_auto; decide(): "später" = no firmensatz. Keys starting
      with "_" are never written to the curated CSV/workbook.
+   - 1.24: Elektroniker Job = the user's new letter (JOB_PARAGRAPHS, job_version 3; the stored text
+     is replaced once, backup bereich_job_v<n>.json). Company aspect given up: {konkreter_aspekt}
+     is only used if an own text still contains it (uses_aspekt); no firmensatz_kurz in JOB_BODY.
+     CV (Führerschein Klasse B, H+ next to the university) is the user's own PDF - not in git.
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 

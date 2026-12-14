@@ -599,6 +599,13 @@ Stelle, Anrede, the finished aspect sentence with `aspekt_fakt` /
 Führerschein, Anerkennung/ZAB, Berufserfahrung or Schicht). `pruefen`,
 `spricht_dagegen`, `aspekt_fakt` and `aspekt_quelle` never go into a letter.
 
+**Elektroniker Job letter, 1.24.** The job letter is your new text ("mein Interesse
+an der deutschen Elektrotechnikbranche …", subject "Bewerbung als {stelle}"). The
+saved text is replaced once when the update starts (the old one is kept as
+`bereich_job_v<n>.json`). No company aspect any more: `konkreter_aspekt` is not used
+in the letter, and the e-mail has no company sentence. (If you put
+`{konkreter_aspekt}` back into your own text in *Bereiche*, it is used again.)
+
 **JobFinder lists, 1.23.** You can also run from `<list>_stellen.csv`: only its
 rows with `beste_stelle` = "ja" are sent (one per company); the status after
 sending goes into that row and, by name, into `<list>.csv`. Use either the

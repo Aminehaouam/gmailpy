@@ -104,7 +104,7 @@ def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
     assert "10000-123" not in body and "  " not in body
     from pypdf import PdfReader
     text = " ".join(PdfReader(io.BytesIO(build_application(job, c))).pages[0].extract_text().split())
-    assert "Kennziffer E-2026-17" in text and "Sehr geehrte Frau Klein," in text and ASPEKT + "." in text
+    assert "Kennziffer E-2026-17" in text and "Sehr geehrte Frau Klein," in text and ASPEKT not in text
 
 
 def test_ba_number_empty_title_and_initiative(job):
@@ -118,11 +118,9 @@ def test_ba_number_empty_title_and_initiative(job):
     assert "X1" not in mail_text(job, initiative)
 
 
-def test_aspekt_sentence_and_fallback(job):
+def test_no_aspekt_sentence_without_the_placeholder(job):
     c = select([row(konkreter_aspekt=ASPEKT)], job)[0]
-    assert aspekt_sentence(job, c).endswith(f"sondern auch {ASPEKT}.")
-    plain = select([row(konkreter_aspekt="")], job)[0]
-    assert aspekt_sentence(job, plain) == "Deshalb möchte ich mein Wissen nun praktisch in Ihrem Unternehmen einsetzen."
+    assert aspekt_sentence(job, c) == ""                     # 1.24: the job letter has no aspect any more
 
 
 def test_review_shows_what_to_check(job):
@@ -132,7 +130,7 @@ def test_review_shows_what_to_check(job):
     shown = webapp.Controller._check(job, c)
     assert shown["prio"] == "A" and shown["passung"] == 90 and shown["anrede"] == "Sehr geehrte Frau Klein,"
     assert shown["betreff"].endswith("– Kennziffer 7") and shown["pruefen_hits"] == ["Führerschein"]
-    assert ASPEKT in shown["satz"] and shown["fakt"] and shown["quelle"] == "https://m.de/team"
+    assert shown["satz"] == "" and not shown["aspekt_used"]
     assert "Führerschein" not in mail_text(job, c)
 
 
@@ -293,7 +291,7 @@ def test_automatic_aspekt_is_marked_and_later_status_means_no_firmensatz(job):
     from firmensatz import decide
     c = select([row(konkreter_aspekt=ASPEKT, aspekt_fakt="automatisch aus den Texten (ohne Claude): Bahnstromanlagen 14×")],
                job)[0]
-    assert c.aspekt_auto and webapp.Controller._check(job, c)["auto"]
-    assert ASPEKT in aspekt_sentence(job, c) and "Bahnstrom" not in mail_text(job, c)
+    assert c.aspekt_auto and not webapp.Controller._check(job, c)["auto"]          # not used: nothing to mark
+    assert aspekt_sentence(job, c) == "" and "Bahnstrom" not in mail_text(job, c)
     later = select([row(firmensatz="Ein Satz.", firmensatz_kurz="Kurz.", satz_status="später: kein Key")], job)[0]
     assert decide(later)[0] is False and "Kurz." not in mail_text(job, later)

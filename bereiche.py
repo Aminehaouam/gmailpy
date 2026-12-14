@@ -46,7 +46,7 @@ BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsp
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 # Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
-JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. {referenz} {firmensatz_kurz} "
+JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. {referenz} "
             "Ich bin ab sofort verfügbar.\n\n"
             "Über eine Rückmeldung freue ich mich.\n\n"
             "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
@@ -325,8 +325,8 @@ class BereichStore:
         backup = info.with_name(f"bereich_job_v{version}.json")
         if not backup.exists():
             shutil.copyfile(info, backup)
-        if version >= 1:                                # 1.21.0 -> list of dashes; the letter text stays
-            data.update(job_version=JOB_VERSION, **JOB_LAYOUT)
+        if version >= 1:                                # 1.24: the user's new letter (no company aspect)
+            data.update(paragraphs=list(JOB_PARAGRAPHS), job_version=JOB_VERSION, **JOB_LAYOUT)
         else:
             data.update(paragraphs=list(JOB_PARAGRAPHS), subject=JOB_SUBJECT, mail_subject=JOB_SUBJECT,
                         job_mode=True, job_version=JOB_VERSION, specialty_mode="", **JOB_LAYOUT)
@@ -785,8 +785,13 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
             values["stelle"] = title or JOB_DEFAULT                 # the finder's clean title, as it is
         else:
             values["stelle"] = stelle_of(getattr(company, "ad_title", ""))
-        values["konkreter_aspekt"] = aspekt_ok(company)
+        values["konkreter_aspekt"] = aspekt_ok(company) if uses_aspekt(bereich) else ""
     return values
+
+
+def uses_aspekt(bereich: Any) -> bool:
+    """Job letters: only a text with {konkreter_aspekt} uses the finder's aspect."""
+    return any("{konkreter_aspekt}" in p for p in getattr(bereich, "paragraphs", []))
 
 
 def build_application(bereich: Bereich, company: Any, today: date | None = None) -> bytes:
@@ -828,7 +833,7 @@ def _build_job_application(bereich: Bereich, company: Any, today: date | None) -
     list of dashes; only if the page is too full: Anlagen in one line, then
     without the aspect clause (noted in company.satz_note)."""
     from firmensatz import aspekt_ok
-    has = bool(aspekt_ok(company))
+    has = bool(aspekt_ok(company)) and uses_aspekt(bereich)
     tries = [(True, False), (True, True)] if has else []
     tries += [(False, False), (False, True)]
     for n, (aspekt, inline) in enumerate(tries):
@@ -1048,35 +1053,32 @@ ELEKTRO_JOB_ANLAGEN = ["Lebenslauf", "ÖSD-Zertifikat B2", BACHELOR, ANABIN, "Ab
 ELEKTRO_VERSION = 7          # 5: new text (Dec 2026); 6: no 2nd "Mein Ziel ist"; 7: one letter for all specialties
 
 
-# The user's job letter (Dec 2026).  Greeting, "Mit freundlichen Grüßen" and the
-# name come from the app; {konkreter_aspekt} from the Job Finder (see
-# firmensatz.aspekt_ok) - without it the clause ", da Sie ... {konkreter_aspekt}" goes.
+# The user's job letter (version 3, Dec 2026).  Greeting, "Mit freundlichen Grüßen"
+# and the name come from the app.  No company aspect any more (the user gave it up):
+# without {konkreter_aspekt} in the text the finder's aspect is never used.
 JOB_SUBJECT = "Bewerbung als {stelle}"
 JOB_PARAGRAPHS = [
-    "mein Interesse an der deutschen Elektrotechnik begann nicht mit dem Gedanken, in Deutschland zu arbeiten, "
-    "sondern mit der Technik selbst. Während meines Elektrotechnikstudiums bin ich immer wieder mit elektrischen "
-    "Komponenten und Lösungen deutscher Hersteller in Berührung gekommen, die bei uns zu den besten auf dem Markt "
-    "zählten. Deshalb möchte ich mein Wissen nun praktisch in Ihrem Unternehmen einsetzen, da Sie nicht nur "
-    "hochwertige Technik anbieten, sondern auch {konkreter_aspekt}.",
+    "mein Interesse an der deutschen Elektrotechnikbranche ist während meines Elektrotechnikstudiums gewachsen, "
+    "als ich regelmäßig mit elektrischen Komponenten und Lösungen deutscher Hersteller in Berührung gekommen bin. "
+    "Mit diesem Interesse, meinem elektrotechnischen Fachwissen und meiner hohen Motivation bin ich überzeugt, die "
+    "passende Verstärkung für Ihr Team und die von Ihnen ausgeschriebene Stelle als Elektroniker zu sein.",
     "Ich kann Ihr Team von Anfang an bei Elektroinstallationen unterstützen, beispielsweise bei der Montage und dem "
     "Anschluss elektrischer Komponenten. Ich bin zeitlich flexibel, bereit, an wechselnden Einsatzorten zu arbeiten "
     "und bei Bedarf auch Nacht- und Wochenendschichten zu übernehmen. Dabei kann ich meine Kollegen bei hohem "
-    "Arbeitsaufkommen entlasten. Meine Arbeit erledige ich sorgfältig und zuverlässig, halte mich an die "
+    "Arbeitsaufkommen entlasten. So erledige ich meine Arbeit sorgfältig und zuverlässig, halte mich an die "
     "Sicherheitsvorschriften und befolge die Anweisungen meiner Vorgesetzten und Kollegen genau.",
-    "Ich habe einen Bachelorabschluss in Elektrotechnik an der Universität Guelma erworben, die in der "
-    "Anabin-Datenbank mit H+ gelistet ist. Während meines dreijährigen Studiums habe ich Grundkenntnisse in der "
-    "Energieverteilung, Netzschutztechnik und im Bereich industrieller Anlagen erworben. Während mehrerer Praktika "
-    "konnte ich dieses Wissen praktisch anwenden und Erfahrungen in diesen Bereichen sammeln.",
-    "Mir ist bewusst, dass mir noch die jahrelange Berufserfahrung fehlt. Dafür bringe ich viel Motivation und die "
-    "Bereitschaft mit, Neues zu lernen, mich weiterzuentwickeln und mich schnell in neue Aufgaben einzuarbeiten.",
-    "Ich habe das ÖSD-Zertifikat B2 und arbeite kontinuierlich daran, meine Deutschkenntnisse bis zum Niveau C1 zu "
-    "verbessern. Zurzeit beschäftige ich mich intensiv mit den Fachbegriffen der Elektrotechnik, um mich im "
-    "Arbeitsalltag besser verständigen und schnell in Ihr Team integrieren zu können. Ich bin ab sofort verfügbar "
-    "und bereit, Ihr Team zu unterstützen.",
-    "Um die notwendigen Schritte für meine Arbeitsaufnahme und meinen Umzug nach Deutschland kümmere ich mich selbst.",
+    "Die Kenntnisse in Energieverteilung, Netzschutztechnik und industriellen Anlagen habe ich während meines "
+    "dreijährigen Elektrotechnikstudiums an der Universität Guelma erworben, die in der Anabin-Datenbank mit H+ als "
+    "anerkannte Hochschule eingestuft ist. Dieses Wissen konnte ich in mehreren Praktika bei Elektroinstallationen "
+    "und technischen Arbeiten praktisch anwenden.",
+    "Meine Deutschkenntnisse liegen derzeit auf B2-Niveau. Gleichzeitig arbeite ich intensiv daran, sie weiter zu "
+    "verbessern, lerne elektrotechnische Fachbegriffe und bereite mich auf den Führerschein vor, um mich schnell in "
+    "Ihren Arbeitsalltag einzufinden.",
+    "Für einen zeitnahen Einstieg bin ich bereit. Um die notwendigen Schritte für meine Arbeitsaufnahme und meinen "
+    "Umzug nach Deutschland kümmere ich mich selbst.",
     "Ich freue mich auf die Möglichkeit eines Online-Vorstellungsgesprächs.",
 ]
-JOB_VERSION = 2              # 2: Anlagen as a list of dashes again (1.21.1)
+JOB_VERSION = 3              # 2: Anlagen as a list of dashes again (1.21.1); 3: new letter, no aspect (1.24)
 # the long job letter: a little higher on the page; Anlagen as a list (one line only if it does not fit)
 JOB_LAYOUT = {"anlagen_inline": False, "shift": 36.0, "gap": 8.0}
 
