@@ -167,3 +167,49 @@ def test_dry_run_keeps_the_list_anrede(gmail, db, config, backend, folder, job, 
     item = runner.items[0]
     assert item.state == "dry_run" and "Sehr geehrte Damen und Herren," in item.detail
     assert backend.sent == [] and backend.created == []
+
+
+# -- status after a real send --------------------------------------------------------------
+
+def test_status_is_written_only_into_the_empty_cell_of_that_row(tmp_path):
+    from pflege_csv import mark_sent_in_list
+    path = tmp_path / "liste.csv"
+    original = ("name;email;status;notiz\r\nA GmbH;a@a.de;;\"mit ; Semikolon\"\r\n\r\n"
+                "B GmbH;b@b.de;mein Status;x\r\nC GmbH;c@c.de;;y\r\n")
+    path.write_bytes(b"\xef\xbb\xbf" + original.encode("utf-8"))
+    assert mark_sent_in_list(path, 0, "A GmbH", "beworben 14.12.2026") == ""
+    assert mark_sent_in_list(path, 1, "B GmbH", "beworben 14.12.2026") == ""      # user's status: kept
+    assert "geändert" in mark_sent_in_list(path, 2, "Andere GmbH", "beworben")      # wrong row: nothing
+    assert mark_sent_in_list(path, 2, "C GmbH", "beworben 14.12.2026") == ""        # after the blank line
+    raw = path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert raw.decode("utf-8-sig") == original.replace("a@a.de;;", "a@a.de;beworben 14.12.2026;").replace(
+        "c@c.de;;", "c@c.de;beworben 14.12.2026;")
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_real_send_marks_the_list_and_the_next_run_skips_it(gmail, db, config, backend, folder, job, tmp_path):
+    from datetime import date
+    path = tmp_path / "elektro-job.csv"
+    path.write_text(";".join(COLUMNS) + "\n" + ";".join(row(spricht_dagegen="Notiz bleibt")[k] for k in COLUMNS)
+                    + "\n", encoding="utf-8-sig")
+    config.data["bulk_delay_seconds"] = 0
+    runner = CsvRunner(gmail, db, config.data, path, job, priorities="ABCD")
+    runner.scan(folder)
+    runner.load_drafts()
+    while not runner.done:
+        runner.step(False)                                                  # fake Gmail only
+    assert runner.items[0].state == "sent" and len(backend.sent) == 1
+    rows = read_csv(path)
+    assert rows[0]["status"] == f"beworben {date.today():%d.%m.%Y}" and rows[0]["spricht_dagegen"] == "Notiz bleibt"
+    reasons = {}
+    assert select(rows, job, reasons) == [] and reasons[0].startswith(STATUS_SET)
+
+
+def test_the_original_list_is_marked_too_when_running_a_curated_copy(tmp_path):
+    from pflege_csv import mark_sent_in_list
+    path = tmp_path / "liste.csv"
+    path.write_text("name;status\nA GmbH;\nB GmbH;\nB GmbH;\n", encoding="utf-8-sig")
+    assert mark_sent_in_list(path, -1, "A GmbH", "beworben 1.1.") == ""
+    assert "eindeutig" in mark_sent_in_list(path, -1, "B GmbH", "beworben 1.1.")       # two rows: none
+    assert path.read_text(encoding="utf-8-sig") == "name;status\nA GmbH;beworben 1.1.\nB GmbH;\nB GmbH;\n"

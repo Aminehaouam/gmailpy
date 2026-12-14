@@ -741,6 +741,62 @@ ALREADY, INVALID, LEAD = "already", "invalid", "lead"
 STATE_TEXT.update({ALREADY: "schon beworben", INVALID: "ungültig", LEAD: "Job-Lead (später)"})
 
 
+def mark_sent_in_list(path: Path, row_index: int, name: str, value: str) -> str:
+    """Writes *value* into the "status" column of one row of the user's list
+    (after a real send).  Only an EMPTY status of the row with that name is
+    filled; every other cell stays as it is (BOM, ";", line ends kept).
+    Returns "" or why it was not written (e.g. the file is open in Excel)."""
+    import os
+    import tempfile
+    path = Path(path)
+    try:
+        raw = path.read_bytes()
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"Liste nicht lesbar ({exc})"
+    newline = "\r\n" if "\r\n" in text[:2000] else "\n"
+    delimiter = max(";,\t", key=text.split("\n", 1)[0].count)
+    rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    if not rows:
+        return "Liste leer"
+    header = [h.strip().lower() for h in rows[0]]
+    if "status" not in header:
+        return "Liste ohne Spalte status"
+    data = [i for i in range(1, len(rows)) if rows[i]]     # blank lines are no rows (as in read_csv)
+    col = header.index("status")
+    if row_index < 0 and "name" in header:                  # by name (the original of a curated copy)
+        n = header.index("name")
+        same = [i for i in data if len(rows[i]) > n and " ".join(rows[i][n].split()) == " ".join(name.split())]
+        if len(same) != 1:
+            return "Zeile nicht eindeutig gefunden"
+        data, row_index = same, 0
+    if not 0 <= row_index < len(data):
+        return "Zeile nicht gefunden"
+    row = rows[data[row_index]]
+    if "name" in header and " ".join((row[header.index("name")] if len(row) > header.index("name") else "")
+                                     .split()) != " ".join((name or "").split()):
+        return "Liste wurde inzwischen geändert (Name passt nicht zur Zeile)"
+    row.extend([""] * (col + 1 - len(row)))
+    if row[col].strip():
+        return ""                                   # the user's own status: never changed
+    row[col] = value
+    out = io.StringIO()
+    csv.writer(out, delimiter=delimiter, lineterminator=newline).writerows(rows)
+    try:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.stem + "_", suffix=".tmp")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write((b"\xef\xbb\xbf" if bom else b"") + out.getvalue().encode("utf-8"))
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            os.unlink(tmp)
+        except (OSError, UnboundLocalError):
+            pass
+        return f"Status nicht in die Liste geschrieben - ist sie in Excel offen? ({exc})"
+    return ""
+
+
 @dataclass
 class CsvItem(BulkItem):
     data: Company | None = None
@@ -975,6 +1031,17 @@ class CsvRunner:
             return StepResult(item)
         if outcome.status == STATUS_SUCCESS and outcome.sent:
             item.state, item.detail = SENT, f"an {company.email} ({PRIORITY_TEXT[company.priority]})"
+            if company.finder_list:                     # JobFinder list: status "beworben <date>"
+                from datetime import date
+                value = f"beworben {date.today():%d.%m.%Y}"
+                problem = mark_sent_in_list(self.csv_path, company.row_index, company.raw_name, value)
+                original = self.csv_path.with_name(
+                    re.sub(r"(_[A-Za-z]+)?_kuratiert$", "", self.csv_path.stem, flags=re.I) + self.csv_path.suffix)
+                if not problem and original != self.csv_path and original.is_file():
+                    problem = mark_sent_in_list(original, -1, company.raw_name, value)     # your list too
+                if problem:
+                    item.detail += f" - {problem}"
+                    log.warning("%s: %s", company.name, problem)
             return StepResult(item)
         if outcome.status == STATUS_FAILED:
             return self._error_pause(item, f"nicht angehängt: {outcome.message}", base=20)

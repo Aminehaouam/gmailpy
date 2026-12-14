@@ -579,8 +579,11 @@ application ("Bewerbung als …") is "schon beworben" as usual.
 `passung` (Elektroniker): A, then B (each by passung, high first), then C as
 an initiative application (no Kennziffer, `Elektroniker (m/w/d)`); empty =
 C. **D is never sent** – shown in the review as "Not sent: priority D" with
-`spricht_dagegen`. A row whose `status` is set is never sent; the app never
-writes into `status`. Address: `email_bewerbung`, else `email`, else
+`spricht_dagegen`. A row whose `status` is set is never sent. After a real
+send (never in a test run) the app writes `beworben <date>` into an EMPTY
+`status` of that row – nothing else in the file changes (1.22.1); when the run
+uses a `_kuratiert` copy, your original list is marked too (by name). If the
+file is open in Excel, the run notes it and goes on. Address: `email_bewerbung`, else `email`, else
 `ad_email` – never another one. No address but a `bewerbung_online` link in
 `<list>_stellen.csv` → "Apply online" list (the `_stellen.csv` is only read,
 never sent from). `anrede` (all lists that have the column) is used exactly;
