@@ -112,6 +112,22 @@ _GENDER = re.compile(r"\s*[(\[]\s*[mwdfix]\s*(?:[/|,]\s*[mwdfix]\s*)+[)\]]", re.
 JOB_DEFAULT = "Elektroniker (m/w/d)"
 
 
+_ALTERNATIVE = re.compile(r"(?<!-)\s*/\s*(?=[A-ZÄÖÜ])|\s+(?:oder|bzw\.?)\s+(?=[A-ZÄÖÜ])")
+
+
+def one_title(title: str) -> str:
+    """One job title, never a list: "Elektriker/Elektromonteur/Elektroinstallateur
+    (m/w/d)" -> "Elektriker (m/w/d)", "Monteur für Medientechnik / Technischer
+    Allrounder (m/w/d)" -> "Monteur für Medientechnik (m/w/d)".  "Elektroniker/in"
+    and "Energie-/Gebäudetechnik" are no lists; a title without a list stays as it is."""
+    title = " ".join((title or "").split())
+    core = _GENDER.sub(" ", title)
+    parts = _ALTERNATIVE.split(core)
+    if len(parts) < 2 or not parts[0].strip(" ,-"):
+        return title
+    return f"{' '.join(parts[0].split()).strip(' ,-')} (m/w/d)"
+
+
 def stelle_of(title: str) -> str:
     """{stelle}: the job title of the ad, tidied ("Elektroniker (m/w/d) für
     Gebäudetechnik"), with (m/w/d); the default for no title, an

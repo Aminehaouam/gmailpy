@@ -355,3 +355,21 @@ def test_automatic_aspekt_is_marked_and_later_status_means_no_firmensatz(job):
     assert aspekt_sentence(job, c) == "" and "Bahnstrom" not in mail_text(job, c)
     later = select([row(firmensatz="Ein Satz.", firmensatz_kurz="Kurz.", satz_status="später: kein Key")], job)[0]
     assert decide(later)[0] is False and "Kurz." not in mail_text(job, later)
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("Elektriker/Elektromonteur/Elektroinstallateur (m/w/d)", "Elektriker (m/w/d)"),
+    ("Monteur für Medientechnik / Technischer Allrounder (m/w/d)", "Monteur für Medientechnik (m/w/d)"),
+    ("Servicetechniker HKLS / Elektro (m/w/d)", "Servicetechniker HKLS (m/w/d)"),
+    ("Elektriker oder Elektroniker (m/w/d)", "Elektriker (m/w/d)"),
+    ("Elektroniker/in für Betriebstechnik (m/w/d)", "Elektroniker/in für Betriebstechnik (m/w/d)"),
+    ("Elektroniker für Energie-/Gebäudetechnik (m/w/d)", "Elektroniker für Energie-/Gebäudetechnik (m/w/d)"),
+    ("Elektroniker im Schaltschrankbau (m/w/d)", "Elektroniker im Schaltschrankbau (m/w/d)"),
+])
+def test_one_job_title_never_a_list(title, expected, job):
+    from firmensatz import one_title
+    assert one_title(title) == expected
+    c = select([row(stellenbezeichnung=title)], job)[0]
+    values = letter_values(job, c)
+    assert values["stelle"] == expected and fill(job.mail_subject, values).strip() == f"Bewerbung als {expected}"
+    assert f"Bewerbung als {expected}." in mail_text(job, c)
