@@ -113,6 +113,8 @@ on Windows they run directly). Expected: all tests pass.
      (Kennziffer/Referenznummer only in the Betreff and the letter's subject line).
    - 1.25.4: job e-mail: "Für ein Vorstellungsgespräch stehe ich Ihnen gerne zur Verfügung." instead of
      "Ich bin ab sofort verfügbar." (user's wish).
+   - 1.25.5: job e-mail = the user's text ("gerne möchte ich mich um eine Stelle als {stelle}
+     {bei_firma} bewerben. / Im Anhang ... / Online-Vorstellungsgespräch ..."), no phone line.
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 

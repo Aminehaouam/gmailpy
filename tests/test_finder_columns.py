@@ -373,4 +373,4 @@ def test_one_job_title_never_a_list(title, expected, job):
     values = letter_values(job, c)
     shown = expected.replace(" (m/w/d)", "")                        # no (m/w/d) in letter, Betreff, e-mail
     assert values["stelle"] == shown and fill(job.mail_subject, values).strip() == f"Bewerbung als {shown}"
-    assert f"Bewerbung als {shown}." in mail_text(job, c) and "m/w/d" not in mail_text(job, c)
+    assert f"um eine Stelle als {shown} bei" in mail_text(job, c) and "m/w/d" not in mail_text(job, c)

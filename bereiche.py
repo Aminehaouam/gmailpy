@@ -46,9 +46,11 @@ BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsp
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 # Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
-JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Für ein Vorstellungsgespräch stehe ich Ihnen gerne zur Verfügung.\n\n"
-            "Über eine Rückmeldung freue ich mich.\n\n"
-            "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
+JOB_BODY = ("{anrede}\n\ngerne möchte ich mich um eine Stelle als {stelle} {bei_firma} bewerben.\n\n"
+            "Im Anhang finden Sie meine vollständigen Bewerbungsunterlagen als PDF-Datei.\n\n"
+            "Ich freue mich auf die Möglichkeit, mich Ihnen in einem Online-Vorstellungsgespräch "
+            "persönlich vorzustellen.\n\n"
+            "Mit freundlichen Grüßen\nAmine Haouam")              # the user's text (1.25.5)
 
 
 def body_template(bereich: Any) -> str:
