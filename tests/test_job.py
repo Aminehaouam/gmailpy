@@ -95,7 +95,7 @@ def test_no_company_sentence_in_the_job_letter_or_mail(job):
     text = letter_text(job, c)
     assert "Schaltanlagen" not in text and c.satz_used == ""
     body = mail_text(job, c)                # 1.24: no company aspect in the e-mail either
-    assert "Schaltanlagen" not in body and "Elektroniker. Ich bin ab sofort verfügbar." in body
+    assert "Schaltanlagen" not in body and "Elektroniker. Für ein Vorstellungsgespräch stehe ich Ihnen gerne zur Verfügung." in body
 
 
 def test_longest_case_still_fits_on_one_page(job):
@@ -127,7 +127,7 @@ def test_job_mail_has_no_ausbildung_wording(job):
     assert fill(job.mail_subject, values) == "Bewerbung als Elektroniker für Betriebstechnik"
     body = mail_text(job, c)
     assert body == ("Sehr geehrter Herr Schmidt,\n\nanbei sende ich Ihnen meine Bewerbung als Elektroniker "
-                    "für Betriebstechnik. Ich bin ab sofort verfügbar.\n\nÜber eine Rückmeldung freue ich mich.\n\n"
+                    "für Betriebstechnik. Für ein Vorstellungsgespräch stehe ich Ihnen gerne zur Verfügung.\n\nÜber eine Rückmeldung freue ich mich.\n\n"
                     "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
     assert body_template(BereichStore.__new__(BereichStore)) != JOB_BODY        # other Bereiche: unchanged
 

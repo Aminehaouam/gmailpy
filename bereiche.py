@@ -46,7 +46,7 @@ BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsp
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 # Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
-JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Ich bin ab sofort verfügbar.\n\n"
+JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Für ein Vorstellungsgespräch stehe ich Ihnen gerne zur Verfügung.\n\n"
             "Über eine Rückmeldung freue ich mich.\n\n"
             "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 
