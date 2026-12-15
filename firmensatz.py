@@ -128,6 +128,15 @@ def one_title(title: str) -> str:
     return f"{' '.join(parts[0].split()).strip(' ,-')} (m/w/d)"
 
 
+_GENDER_ANY = re.compile(r"\s*[(\[]\s*(?:[mwdfix]\s*(?:[/|,*]\s*[mwdfix]\s*)+|gn\*?|all genders|divers)\s*[)\]]"
+                         r"|\s+[mwd]\s*/\s*[mwd]\s*/\s*[mwd]\b", re.I)
+
+
+def no_gender(title: str) -> str:
+    """The title without "(m/w/d)", "(w/m/d)", "(gn*)", "m/w/d" ... (the user does not want it)."""
+    return " ".join(_GENDER_ANY.sub(" ", title or "").split()).strip(" ,-")
+
+
 def stelle_of(title: str) -> str:
     """{stelle}: the job title of the ad, tidied ("Elektroniker (m/w/d) für
     Gebäudetechnik"), with (m/w/d); the default for no title, an

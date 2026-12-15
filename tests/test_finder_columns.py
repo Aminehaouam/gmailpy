@@ -96,9 +96,9 @@ def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
     c = select([row(referenznummer="E-2026-17", ba_referenznummer="10000-123", firma_offiziell="Elektro Muster GmbH & Co. KG",
                     konkreter_aspekt=ASPEKT)], job)[0]
     values = letter_values(job, c)
-    assert values["stelle"] == "Elektroniker für Betriebstechnik (m/w/d)" and c.name == "Elektro Muster GmbH & Co. KG"
+    assert values["stelle"] == "Elektroniker für Betriebstechnik" and c.name == "Elektro Muster GmbH & Co. KG"
     subject = fill(job.mail_subject, values).strip() + values["betreff_zusatz"]
-    assert subject == "Bewerbung als Elektroniker für Betriebstechnik (m/w/d) – Kennziffer E-2026-17"
+    assert subject == "Bewerbung als Elektroniker für Betriebstechnik – Kennziffer E-2026-17"
     body = mail_text(job, c)
     assert body.count("E-2026-17") == 1 and "Ihre Stellenanzeige mit der Kennziffer E-2026-17." in body
     assert "10000-123" not in body and "  " not in body
@@ -110,11 +110,11 @@ def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
 def test_ba_number_empty_title_and_initiative(job):
     c = select([row(stellenbezeichnung="", ba_referenznummer="10000-123")], job)[0]
     values = letter_values(job, c)
-    assert values["stelle"] == "Elektroniker (m/w/d)" and values["betreff_zusatz"] == " – Referenznummer 10000-123"
+    assert values["stelle"] == "Elektroniker" and values["betreff_zusatz"] == " – Referenznummer 10000-123"
     assert "mit der Referenznummer 10000-123." in mail_text(job, c)
     initiative = select([row(prioritaet="C", referenznummer="X1")], job)[0]
     values = letter_values(job, initiative)
-    assert values["stelle"] == "Elektroniker (m/w/d)" and values["betreff_zusatz"] == ""
+    assert values["stelle"] == "Elektroniker" and values["betreff_zusatz"] == ""
     assert "X1" not in mail_text(job, initiative)
 
 
@@ -337,8 +337,8 @@ def test_job_title_is_in_the_letter_text(job):
     from bereiche import letter_values
     c = select([row(stellenbezeichnung="Elektroniker im Schaltschrankbau (m/w/d)")], job)[0]
     text = " ".join(PdfReader_text(build_application(job, c)).split())
-    assert "ausgeschriebene Stelle als Elektroniker im Schaltschrankbau (m/w/d) zu sein" in text
-    assert letter_values(job, c)["stelle"] == "Elektroniker im Schaltschrankbau (m/w/d)"
+    assert "ausgeschriebene Stelle als Elektroniker im Schaltschrankbau zu sein" in text
+    assert letter_values(job, c)["stelle"] == "Elektroniker im Schaltschrankbau"
 
 
 def PdfReader_text(data):
@@ -371,5 +371,6 @@ def test_one_job_title_never_a_list(title, expected, job):
     assert one_title(title) == expected
     c = select([row(stellenbezeichnung=title)], job)[0]
     values = letter_values(job, c)
-    assert values["stelle"] == expected and fill(job.mail_subject, values).strip() == f"Bewerbung als {expected}"
-    assert f"Bewerbung als {expected}." in mail_text(job, c)
+    shown = expected.replace(" (m/w/d)", "")                        # no (m/w/d) in letter, Betreff, e-mail
+    assert values["stelle"] == shown and fill(job.mail_subject, values).strip() == f"Bewerbung als {shown}"
+    assert f"Bewerbung als {shown}." in mail_text(job, c) and "m/w/d" not in mail_text(job, c)

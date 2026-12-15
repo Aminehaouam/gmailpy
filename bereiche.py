@@ -780,7 +780,7 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
     initiative = getattr(company, "finder_list", False) and getattr(company, "priority", "") == "C"
     values["betreff_zusatz"], values["referenz"] = ("", "") if initiative else reference_of(company)
     if getattr(bereich, "job_mode", False):
-        from firmensatz import JOB_DEFAULT, aspekt_ok, one_title, stelle_of
+        from firmensatz import JOB_DEFAULT, aspekt_ok, no_gender, one_title, stelle_of
         title = " ".join((getattr(company, "stellenbezeichnung", "") or "").split())
         if initiative:
             values["stelle"] = JOB_DEFAULT                          # C: initiative application, no opening
@@ -788,7 +788,7 @@ def letter_values(bereich: Bereich, company: Any) -> dict[str, str]:
             values["stelle"] = title or JOB_DEFAULT                 # the finder's clean title, as it is
         else:
             values["stelle"] = stelle_of(getattr(company, "ad_title", ""))
-        values["stelle"] = one_title(values["stelle"])             # one title, never "A/B/C"
+        values["stelle"] = no_gender(one_title(values["stelle"])) or "Elektroniker"   # one title, no (m/w/d)
         values["konkreter_aspekt"] = aspekt_ok(company) if uses_aspekt(bereich) else ""
     return values
 

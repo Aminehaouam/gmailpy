@@ -73,7 +73,7 @@ def test_job_letter_is_the_users_text_without_a_company_aspekt(job):
     c = company(konkreter_aspekt=ASPEKT, ad_title="Elektroniker (m/w/d) - Vollzeit")
     text = letter_text(job, c)                       # 1.24: the finder's aspect is never used
     assert ASPEKT not in text and "sondern auch" not in text and "{" not in text and c.satz_used == ""
-    assert "Bewerbung als Elektroniker (m/w/d)" in text
+    assert "Bewerbung als Elektroniker" in text
     assert "Sehr geehrter Herr Schmidt, mein Interesse an der deutschen Elektrotechnikbranche" in text
     assert "Anabin-Datenbank mit H+ als anerkannte Hochschule eingestuft" in text
     assert "bereite mich auf den Führerschein vor" in text and "Online-Vorstellungsgesprächs" in text
@@ -95,7 +95,7 @@ def test_no_company_sentence_in_the_job_letter_or_mail(job):
     text = letter_text(job, c)
     assert "Schaltanlagen" not in text and c.satz_used == ""
     body = mail_text(job, c)                # 1.24: no company aspect in the e-mail either
-    assert "Schaltanlagen" not in body and "Elektroniker (m/w/d). Ich bin ab sofort verfügbar." in body
+    assert "Schaltanlagen" not in body and "Elektroniker. Ich bin ab sofort verfügbar." in body
 
 
 def test_longest_case_still_fits_on_one_page(job):
@@ -124,9 +124,9 @@ def test_1_21_job_bereich_gets_the_new_letter_and_keeps_a_backup(tmp_path):
 def test_job_mail_has_no_ausbildung_wording(job):
     c = company(ad_title="Elektroniker (m/w/d) für Betriebstechnik")
     values = letter_values(job, c)
-    assert fill(job.mail_subject, values) == "Bewerbung als Elektroniker (m/w/d) für Betriebstechnik"
+    assert fill(job.mail_subject, values) == "Bewerbung als Elektroniker für Betriebstechnik"
     body = mail_text(job, c)
-    assert body == ("Sehr geehrter Herr Schmidt,\n\nanbei sende ich Ihnen meine Bewerbung als Elektroniker (m/w/d) "
+    assert body == ("Sehr geehrter Herr Schmidt,\n\nanbei sende ich Ihnen meine Bewerbung als Elektroniker "
                     "für Betriebstechnik. Ich bin ab sofort verfügbar.\n\nÜber eine Rückmeldung freue ich mich.\n\n"
                     "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
     assert body_template(BereichStore.__new__(BereichStore)) != JOB_BODY        # other Bereiche: unchanged
