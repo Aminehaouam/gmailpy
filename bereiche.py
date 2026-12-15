@@ -46,8 +46,7 @@ BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung um einen Ausbildungsp
         "Über eine Rückmeldung freue ich mich.\n\n"
         "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 # Direct employment (Elektroniker Job): own e-mail text, no Ausbildung wording.
-JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. {referenz} "
-            "Ich bin ab sofort verfügbar.\n\n"
+JOB_BODY = ("{anrede}\n\nanbei sende ich Ihnen meine Bewerbung als {stelle}. Ich bin ab sofort verfügbar.\n\n"
             "Über eine Rückmeldung freue ich mich.\n\n"
             "Mit freundlichen Grüßen\nAmine Haouam\n+213 778 690 960")
 
@@ -76,8 +75,9 @@ def with_reference(body: str, company: Any, sentence: str | None = None) -> str:
 def mail_text(bereich: Any, company: Any, values: dict[str, str] | None = None) -> str:
     """The finished e-mail text of one company."""
     values = letter_values(bereich, company) if values is None else values
-    return with_reference(fill(body_template(bereich), {**values, "anrede": company.anrede}), company,
-                          values.get("referenz", ""))
+    # jobs (1.25.3, the user's wish): the first, short e-mail again - the Kennziffer/Referenznummer only in the Betreff
+    sentence = "" if getattr(bereich, "job_mode", False) else values.get("referenz", "")
+    return with_reference(fill(body_template(bereich), {**values, "anrede": company.anrede}), company, sentence)
 
 
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",

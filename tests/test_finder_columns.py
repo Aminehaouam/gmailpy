@@ -100,7 +100,7 @@ def test_stellenbezeichnung_kennziffer_and_firma_offiziell(job):
     subject = fill(job.mail_subject, values).strip() + values["betreff_zusatz"]
     assert subject == "Bewerbung als Elektroniker für Betriebstechnik – Kennziffer E-2026-17"
     body = mail_text(job, c)
-    assert body.count("E-2026-17") == 1 and "Ihre Stellenanzeige mit der Kennziffer E-2026-17." in body
+    assert "E-2026-17" not in body and "Stellenanzeige" not in body           # 1.25.3: only in the Betreff
     assert "10000-123" not in body and "  " not in body
     from pypdf import PdfReader
     text = " ".join(PdfReader(io.BytesIO(build_application(job, c))).pages[0].extract_text().split())
@@ -111,7 +111,7 @@ def test_ba_number_empty_title_and_initiative(job):
     c = select([row(stellenbezeichnung="", ba_referenznummer="10000-123")], job)[0]
     values = letter_values(job, c)
     assert values["stelle"] == "Elektroniker" and values["betreff_zusatz"] == " – Referenznummer 10000-123"
-    assert "mit der Referenznummer 10000-123." in mail_text(job, c)
+    assert "10000-123" not in mail_text(job, c)                                  # only in the Betreff
     initiative = select([row(prioritaet="C", referenznummer="X1")], job)[0]
     values = letter_values(job, initiative)
     assert values["stelle"] == "Elektroniker" and values["betreff_zusatz"] == ""

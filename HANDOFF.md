@@ -109,6 +109,8 @@ on Windows they run directly). Expected: all tests pass.
    - 1.25.1: firmensatz.one_title: {stelle} is ONE title ("Elektriker/Elektromonteur/… (m/w/d)"
      -> "Elektriker (m/w/d)"; "/in" and "Energie-/…" are no lists) - letter, Betreff, e-mail.
    - 1.25.2: no "(m/w/d)" (or w/m/d, gn*, m/w/d) in {stelle}: letter, Betreff, e-mail (firmensatz.no_gender).
+   - 1.25.3: job e-mail = the first short text again (1.21): no reference sentence in the e-mail
+     (Kennziffer/Referenznummer only in the Betreff and the letter's subject line).
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 
