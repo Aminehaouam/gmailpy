@@ -115,6 +115,9 @@ on Windows they run directly). Expected: all tests pass.
      "Ich bin ab sofort verfügbar." (user's wish).
    - 1.25.5: job e-mail = the user's text ("gerne möchte ich mich um eine Stelle als {stelle}
      {bei_firma} bewerben. / Im Anhang ... / Online-Vorstellungsgespräch ..."), no phone line.
+   - 1.25.6: NEVER "Guten Tag" (user's rule, all Bereiche): greeting() with unknown gender and a
+     "Guten Tag ..." anrede column -> "Sehr geehrte Damen und Herren," (z. Hd. line keeps the name);
+     firmen.sehr_geehrte() checks every e-mail and letter greeting right before it is used.
    - 1.22.2: clean PDF names (pflege_csv.safe_name: no {placeholders}, ae/oe/ue,
      only letters/digits/-/_; job_file_word: "Elektroniker für {fach}" -> "Elektroniker").
 

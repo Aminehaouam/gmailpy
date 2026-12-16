@@ -1,7 +1,7 @@
 """Common first names in Germany (German, Turkish, Arabic, East European,
 international) with their gender, for "Sehr geehrter Herr / Sehr geehrte
 Frau".  Names that are used for both (Kim, Toni, Sascha, Andrea, Robin ...)
-are left out on purpose: then the greeting is "Guten Tag Vorname Nachname,".
+are left out on purpose: then the greeting is "Sehr geehrte Damen und Herren," (never "Guten Tag").
 """
 from __future__ import annotations
 

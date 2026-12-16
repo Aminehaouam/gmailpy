@@ -41,8 +41,8 @@ FINDER_COLUMNS = ("prioritaet", "passung", "alle_stellen", "spricht_dagegen", "p
 PRUEFEN_WORDS = re.compile(r"führerschein|fuehrerschein|anerkennung|zab\b|berufserfahrung|schicht", re.I)
 JOB_DEFAULT_AUSBILDUNG = "Auszubildender zum Elektroniker (m/w/d)"
 NEUTRAL_ANREDE = "Sehr geehrte Damen und Herren,"
-_ANREDE = re.compile(r"^Sehr geehrte(?:r Herr| Frau)\s+\S.*,$|^Sehr geehrte Damen und Herren,$|"
-                     r"^Guten Tag\s+\S.*,$")            # "Guten Tag Marco Zorcic," = name known, gender unknown
+# Only "Sehr geehrte ..." - "Guten Tag <Name>," from the list becomes "Sehr geehrte Damen und Herren," (user's rule)
+_ANREDE = re.compile(r"^Sehr geehrte(?:r Herr| Frau)\s+\S.*,$|^Sehr geehrte Damen und Herren,$")
 MAX_WORDS, MAX_WORDS_KURZ = 35, 18
 SKIP = "überspringen:"
 ALREADY_APPLIED = "schon beworben (JobFinder)"

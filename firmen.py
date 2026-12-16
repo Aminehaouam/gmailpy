@@ -4,7 +4,7 @@
   - personal address (vorname.nachname@, v.nachname@, nachname@) -> that
     person: "Sehr geehrter Herr Müller," / "Sehr geehrte Frau Müller," when
     the gender is clear (first name or "Frau/Herr" on the website / in the
-    list), otherwise "Guten Tag Max Müller,";
+    list), otherwise "Sehr geehrte Damen und Herren," (never "Guten Tag");
   - general address (info@, bewerbung@ ...) -> the Ausbildung/HR contact of
     the list or the website, otherwise "Sehr geehrte Damen und Herren,".
   Titles are never a name ("Dipl.-Ing. Max Müller" -> "Herr Müller").
@@ -184,7 +184,14 @@ def greeting(person: Person | None) -> tuple[str, str]:
         return f"Sehr geehrter Herr {person.last},", f"z. Hd. Herrn {full}"
     if person.gender == "f":
         return f"Sehr geehrte Frau {person.last},", f"z. Hd. Frau {full}"
-    return f"Guten Tag {full},", f"z. Hd. {full}"
+    return GENERIC_GREETING, f"z. Hd. {full}"          # gender unknown: never "Guten Tag" (the user's rule)
+
+
+def sehr_geehrte(anrede: str) -> str:
+    """Last check before every e-mail and letter: the greeting always starts
+    with "Sehr geehrte" - anything else becomes "Sehr geehrte Damen und Herren,"."""
+    anrede = " ".join((anrede or "").split())
+    return anrede if anrede.startswith("Sehr geehrte") and anrede.endswith(",") else GENERIC_GREETING
 
 
 # --------------------------------------------------------------------------

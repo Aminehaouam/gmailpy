@@ -885,7 +885,8 @@ def mail_body(company: Company) -> str:
     """The e-mail text (bereiche.BODY) for a Pflegefachmann application."""
     from bereiche import BODY, fill, start_text, with_reference
     from firmensatz import kurz_ok
-    return with_reference(fill(BODY, {"anrede": company.anrede, "beruf": JOB_TITLE,
+    from firmen import sehr_geehrte
+    return with_reference(fill(BODY, {"anrede": sehr_geehrte(company.anrede), "beruf": JOB_TITLE,
                                       "startdatum": start_text(company.beginn, company.ad_start),
                                       "firmensatz_kurz": " ".join(company.firmensatz_kurz.split())
                                       if kurz_ok(company) else ""}), company)

@@ -79,7 +79,9 @@ def mail_text(bereich: Any, company: Any, values: dict[str, str] | None = None) 
     values = letter_values(bereich, company) if values is None else values
     # jobs (1.25.3, the user's wish): the first, short e-mail again - the Kennziffer/Referenznummer only in the Betreff
     sentence = "" if getattr(bereich, "job_mode", False) else values.get("referenz", "")
-    return with_reference(fill(body_template(bereich), {**values, "anrede": company.anrede}), company, sentence)
+    from firmen import sehr_geehrte
+    return with_reference(fill(body_template(bereich), {**values, "anrede": sehr_geehrte(company.anrede)}), company,
+                          sentence)
 
 
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -900,7 +902,8 @@ def _build_application(bereich: Bereich, company: Any, today: date | None, satz:
         line(left, y + 2.25, text, bold, bereich.subject_size)
         y += 17.04
     top = y + (293.63 - 238.77 - 2 * 17.04)
-    line(left, top, company.anrede)
+    from firmen import sehr_geehrte
+    line(left, top, sehr_geehrte(company.anrede))
     y = top + 22
     for paragraph in letter_paragraphs(bereich, company, values, satz):
         for text in _wrap(paragraph, regular, 11, right - left + 0.5):

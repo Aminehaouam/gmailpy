@@ -304,7 +304,7 @@ def test_overflow_semicolon_stays_in_notes_and_status_stays_empty(job, tmp_path)
     rows = read_csv(path)
     assert rows[0]["notes"] == "Zeitarbeit (laut Anzeige); same email as: X" and rows[0]["status"] == ""
     c = select(rows, job)[0]
-    assert c.city == "70839 Gerlingen" and c.street == "" and c.anrede == "Guten Tag Petra Reinholz,"
+    assert c.city == "70839 Gerlingen" and c.street == "" and c.anrede == "Sehr geehrte Damen und Herren,"
 
 
 def test_no_email_goes_to_post_never_dropped_and_arbeitsagentur_never(job, tmp_path):
@@ -374,3 +374,18 @@ def test_one_job_title_never_a_list(title, expected, job):
     shown = expected.replace(" (m/w/d)", "")                        # no (m/w/d) in letter, Betreff, e-mail
     assert values["stelle"] == shown and fill(job.mail_subject, values).strip() == f"Bewerbung als {shown}"
     assert f"um eine Stelle als {shown} bei" in mail_text(job, c) and "m/w/d" not in mail_text(job, c)
+
+
+def test_never_guten_tag_in_any_mail_or_letter(job):
+    """The user's rule: every e-mail and letter starts with "Sehr geehrte"."""
+    from firmen import sehr_geehrte
+    c = select([row(anrede="Guten Tag Marco Zorcic,", contact="Marco Zorcic (Geschäftsführung)")], job)[0]
+    assert c.anrede == "Sehr geehrte Damen und Herren," and c.line2 == "z. Hd. Marco Zorcic"
+    assert mail_text(job, c).startswith("Sehr geehrte Damen und Herren,\n")
+    c.anrede = "Guten Tag Marco Zorcic,"                       # even if something sets it later
+    assert mail_text(job, c).startswith("Sehr geehrte Damen und Herren,\n")
+    from pypdf import PdfReader
+    text = PdfReader(io.BytesIO(build_application(job, c))).pages[0].extract_text()
+    assert "Guten Tag" not in text and "Sehr geehrte Damen und Herren," in text
+    assert sehr_geehrte("Sehr geehrte Frau Zytur,") == "Sehr geehrte Frau Zytur,"
+    assert sehr_geehrte("Hallo Max,") == sehr_geehrte("") == "Sehr geehrte Damen und Herren,"

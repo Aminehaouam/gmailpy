@@ -19,9 +19,9 @@ from website import WebsiteResearch, read_site
     ("max.mueller@firma.de", "", "Sehr geehrter Herr Mueller,"),
     ("petra.klein@firma.de", "", "Sehr geehrte Frau Klein,"),
     ("ottmar.schaefer@enrw.de", "Herr Ottmar Schäfer", "Sehr geehrter Herr Schäfer,"),   # spelling of the list
-    ("l.fischer@sw.de", "", "Guten Tag L. Fischer,"),                                   # only an initial
+    ("l.fischer@sw.de", "", "Sehr geehrte Damen und Herren,"),                                   # only an initial
     ("l.fischer@sw.de", "Frau Laura Fischer (Ausbildung)", "Sehr geehrte Frau Fischer,"),
-    ("jelena.petrovic@firma.de", "", "Guten Tag Jelena Petrovic,"),                     # gender unclear
+    ("jelena.petrovic@firma.de", "", "Sehr geehrte Damen und Herren,"),                     # gender unclear
     ("info@firma.de", "Herr Dipl.-Ing. Max Müller", "Sehr geehrter Herr Müller,"),      # title is no name
     ("info@firma.de", "Herr Dipl.", "Sehr geehrte Damen und Herren,"),                  # past bug "Herr Dipl,"
     ("info@firma.de", "Frau Prof. Dr.-Ing. Anna Weber M.Sc.", "Sehr geehrte Frau Weber,"),
